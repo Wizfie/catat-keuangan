@@ -1,0 +1,235 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --background: #fafafa;
+    --foreground: #09090b;
+    --card: #ffffff;
+    --border: #e4e4e7;
+    --muted: #f4f4f5;
+    --muted-foreground: #71717a;
+    --primary: #2563eb;
+    --primary-foreground: #ffffff;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    --background: #09090b;
+    --foreground: #fafafa;
+    --card: #111114;
+    --border: #27272a;
+    --muted: #18181b;
+    --muted-foreground: #a1a1aa;
+  }
+
+  html,
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--background);
+    color: var(--foreground);
+    overscroll-behavior-y: contain;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Authentic shadcn/ui Zinc Dark Mode mapping (excludes explicit Light/Dark widget preview boxes) */
+html.dark body {
+  background-color: #09090b;
+  color: #fafafa;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-50,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-50\/70,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-50\/60,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-50\/50,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-50\/40 {
+  background-color: #09090b;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-white,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-white\/95 {
+  background-color: #111114;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-100,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-zinc-100\/80 {
+  background-color: #18181b;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-zinc-200,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-zinc-300,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-zinc-200\/80,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-zinc-200\/70 {
+  border-color: #27272a;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-zinc-100 {
+  border-color: #1f1f23;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).divide-zinc-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1f1f23;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).ring-white {
+  --tw-ring-color: #111114;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-950,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-900 {
+  color: #fafafa;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-800,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-700 {
+  color: #e4e4e7;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-600 {
+  color: #a1a1aa;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-500 {
+  color: #a1a1aa;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-zinc-400 {
+  color: #71717a;
+}
+
+/* Soft semantic surfaces in dark mode */
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-blue-50,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-blue-50\/70,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-blue-50\/60,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-blue-50\/50 {
+  background-color: #172554;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-blue-200,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-blue-200\/80 {
+  border-color: #1e3a8a;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-blue-950,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-blue-800,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-blue-700 {
+  color: #93c5fd;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-blue-200 {
+  background-color: #1e3a8a;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-rose-50,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-rose-50\/70,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-rose-50\/60 {
+  background-color: #2a0d14;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-rose-200 {
+  border-color: #5c1927;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-rose-900,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-rose-800,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-rose-700 {
+  color: #fda4af;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-amber-50,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-amber-50\/70,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-amber-50\/60,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-amber-50\/50 {
+  background-color: #271b08;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-amber-200 {
+  border-color: #5a3c0c;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-amber-900,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-amber-800,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-amber-700 {
+  color: #fcd34d;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-emerald-50,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).bg-emerald-50\/70 {
+  background-color: #06251b;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).border-emerald-200 {
+  border-color: #0c4a35;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-emerald-800,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).text-emerald-700 {
+  color: #6ee7b7;
+}
+
+/* Hover states in dark mode */
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:bg-zinc-50:hover,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:bg-zinc-50\/80:hover,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:bg-zinc-50\/70:hover,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:bg-zinc-50\/50:hover,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:bg-zinc-100:hover {
+  background-color: #1f1f23;
+}
+
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:text-zinc-950:hover,
+html.dark :not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *).hover\:text-zinc-900:hover {
+  color: #fafafa;
+}
+
+/* Tooltip popover in dark mode */
+html.dark [role="tooltip"] {
+  background-color: #27272a;
+  color: #fafafa;
+  border: 1px solid #3f3f46;
+}
+
+/* Recharts tooltip & grid in dark mode */
+html.dark .recharts-default-tooltip {
+  background-color: #18181b !important;
+  border-color: #27272a !important;
+  color: #fafafa !important;
+}
+html.dark .recharts-cartesian-grid line {
+  stroke: #27272a;
+}
+
+/* Minimalist thin scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
+.pb-safe {
+  padding-bottom: calc(5rem + var(--safe-bottom));
+}

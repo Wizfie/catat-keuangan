@@ -1,0 +1,37 @@
+{
+  "name": "DompetKu — Catatan Keuangan",
+  "short_name": "DompetKu",
+  "description": "Aplikasi catatan keuangan mobile-first & desktop dual view dengan multi dompet, net worth, budget, scan struk, dan bot Telegram.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Catat Cepat",
+      "short_name": "Catat",
+      "url": "./?action=add",
+      "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Monitor Budget",
+      "short_name": "Budget",
+      "url": "./?tab=budgets",
+      "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Dompet & Net Worth",
+      "short_name": "Dompet",
+      "url": "./?tab=wallets",
+      "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ]
+}

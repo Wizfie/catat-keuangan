@@ -1,0 +1,304 @@
+import { Bell, BellRing, Bot, CheckCircle2, Plus, Send, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { InfoTooltip } from '../components/InfoTooltip';
+import { SwipeableRow } from '../components/SwipeableRow';
+import { sendTelegramDirectMessage, triggerBrowserNotification } from '../services/supabaseSync';
+import { useFinanceStore } from '../store/useFinanceStore';
+import type { ReminderType } from '../types/finance';
+import { formatIDR, getCurrentMonthKey } from '../utils/format';
+
+export function RemindersView() {
+  const {
+    reminders,
+    integration,
+    isMobileLayout,
+    addReminder,
+    updateReminder,
+    deleteReminder,
+    markReminderDoneThisMonth,
+  } = useFinanceStore();
+
+  const [showForm, setShowForm] = useState(false);
+  const [title, setTitle] = useState('');
+  const [type, setType] = useState<ReminderType>('bill');
+  const [time, setTime] = useState('20:00');
+  const [dayOfMonth, setDayOfMonth] = useState('25');
+  const [amount, setAmount] = useState('');
+  const [notifyBrowser, setNotifyBrowser] = useState(true);
+  const [notifyTelegram, setNotifyTelegram] = useState(true);
+  const [notifStatus, setNotifStatus] = useState<string>(
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
+  const [testMsg, setTestMsg] = useState<string | null>(null);
+
+  const curMonth = getCurrentMonthKey();
+
+  const requestNotif = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setTestMsg('Browser ini tidak mendukung Web Notification.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setNotifStatus(perm);
+    if (perm === 'granted') {
+      triggerBrowserNotification('DompetKu Pengingat Aktif', 'Anda akan menerima notifikasi catatan & tagihan.');
+      setTestMsg('Notifikasi browser aktif.');
+    }
+  };
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    addReminder({
+      title: title.trim(),
+      type,
+      time,
+      dayOfMonth: type === 'daily_log' ? undefined : Math.min(31, Math.max(1, Number(dayOfMonth) || 1)),
+      amount: amount ? Math.round(Number(amount)) : undefined,
+      enabled: true,
+      notifyBrowser,
+      notifyTelegram,
+    });
+    setTitle('');
+    setAmount('');
+    setShowForm(false);
+  };
+
+  const handleTestTelegram = async (rTitle: string, rAmount?: number) => {
+    const res = await sendTelegramDirectMessage(
+      integration.telegramBotToken,
+      integration.telegramChatId,
+      `⏰ <b>Pengingat DompetKu</b>\n${rTitle}${rAmount ? `\nEstimasi: ${formatIDR(rAmount)}` : ''}`
+    );
+    setTestMsg(res.message);
+  };
+
+  const inputCls =
+    'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-base font-semibold tracking-tight text-zinc-950">Pengingat</h2>
+            <InfoTooltip
+              align="left"
+              text="Atur pengingat catat harian dan jatuh tempo tagihan/cicilan melalui notifikasi browser atau Telegram."
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={requestNotif}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 shadow-2xs hover:bg-zinc-50"
+            >
+              <Bell size={13} />
+              {notifStatus === 'granted' ? 'Notif Aktif' : 'Notif Browser'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm((v) => !v)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs hover:bg-blue-700"
+            >
+              <Plus size={14} /> Pengingat
+            </button>
+          </div>
+        </div>
+
+        {testMsg && (
+          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-medium text-blue-800">
+            {testMsg}
+          </div>
+        )}
+      </section>
+
+      {showForm && (
+        <form onSubmit={handleAdd} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
+            <h3 className="text-sm font-semibold text-zinc-900">Pengingat Baru</h3>
+            <button type="button" onClick={() => setShowForm(false)} className="text-zinc-400">
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <input
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Judul (misal: Catat harian / Bayar Listrik)"
+              className={inputCls}
+            />
+            <select value={type} onChange={(e) => setType(e.target.value as ReminderType)} className={inputCls}>
+              <option value="daily_log">Pengingat Catat Harian</option>
+              <option value="bill">Tagihan Bulanan</option>
+              <option value="debt_due">Jatuh Tempo Liabilitas</option>
+              <option value="custom">Lainnya</option>
+            </select>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jam</label>
+              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} />
+            </div>
+
+            {type !== 'daily_log' && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-500">Tanggal (1-31)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={dayOfMonth}
+                    onChange={(e) => setDayOfMonth(e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-500">Estimasi (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="Opsional"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex gap-4 text-xs text-zinc-600">
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={notifyBrowser}
+                  onChange={(e) => setNotifyBrowser(e.target.checked)}
+                />
+                Browser
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={notifyTelegram}
+                  onChange={(e) => setNotifyTelegram(e.target.checked)}
+                />
+                Telegram
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="h-8 rounded-md bg-blue-600 px-4 text-xs font-medium text-white hover:bg-blue-700"
+            >
+              Simpan
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="space-y-2.5">
+        {reminders.map((rem) => {
+          const doneThisMonth = rem.lastCompletedMonth === curMonth;
+          return (
+            <SwipeableRow
+              key={rem.id}
+              enabled={isMobileLayout}
+              itemLabel={rem.title}
+              onDelete={() => deleteReminder(rem.id)}
+              className={`border shadow-2xs ${rem.enabled ? 'border-zinc-200' : 'border-zinc-100 opacity-60'}`}
+            >
+              <div className="group flex flex-wrap items-center justify-between gap-3 bg-white p-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                      rem.type === 'daily_log'
+                        ? 'border-blue-200 bg-blue-50 text-blue-600'
+                        : rem.type === 'debt_due'
+                          ? 'border-rose-200 bg-rose-50 text-rose-600'
+                          : 'border-amber-200 bg-amber-50 text-amber-600'
+                    }`}
+                  >
+                    <BellRing size={16} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="truncate text-sm font-semibold text-zinc-900">{rem.title}</h3>
+                      {doneThisMonth && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                          <CheckCircle2 size={10} /> Selesai
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-zinc-500">
+                      {rem.type === 'daily_log'
+                        ? `Setiap hari · ${rem.time}`
+                        : `Setiap tgl ${rem.dayOfMonth ?? 1} · ${rem.time}`}
+                      {rem.amount ? ` · ${formatIDR(rem.amount)}` : ''}
+                    </p>
+                    <div className="mt-1 flex gap-2 text-[11px] text-zinc-400">
+                      {rem.notifyBrowser && <span>Browser</span>}
+                      {rem.notifyTelegram && (
+                        <span className="inline-flex items-center gap-0.5 text-blue-600">
+                          <Bot size={11} /> Telegram
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-center gap-1.5"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                >
+                  {rem.type !== 'daily_log' && !doneThisMonth && (
+                    <button
+                      type="button"
+                      onClick={() => markReminderDoneThisMonth(rem.id)}
+                      className="h-7 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      Selesai
+                    </button>
+                  )}
+                  {rem.notifyTelegram && (
+                    <button
+                      type="button"
+                      onClick={() => handleTestTelegram(rem.title, rem.amount)}
+                      title="Kirim pengingat ke Telegram"
+                      className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-blue-600 hover:bg-blue-50"
+                    >
+                      <Send size={12} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => updateReminder(rem.id, { enabled: !rem.enabled })}
+                    className={`h-7 rounded-md border px-2.5 text-xs font-medium ${
+                      rem.enabled
+                        ? 'border-blue-200 bg-blue-50 text-blue-700'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                    }`}
+                  >
+                    {rem.enabled ? 'Aktif' : 'Nonaktif'}
+                  </button>
+                  {!isMobileLayout && (
+                    <button
+                      type="button"
+                      onClick={() => deleteReminder(rem.id)}
+                      className="rounded-md p-1.5 text-zinc-400 opacity-0 transition group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </SwipeableRow>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
