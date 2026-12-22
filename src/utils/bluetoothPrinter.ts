@@ -1,5 +1,6 @@
 import { formatNumber } from './format';
 import {
+  buildThermalFilename,
   computeThermalTotals,
   type ThermalFontSize,
   type ThermalPaperWidth,
@@ -401,7 +402,7 @@ export function downloadThermalPng(
   data: ThermalReceiptData,
   width: ThermalPaperWidth,
   fontSize: ThermalFontSize
-) {
+): string {
   const pxW = width === '58' ? 384 : 576;
   const padX = 18;
   const baseFont = width === '58'
@@ -574,15 +575,12 @@ export function downloadThermalPng(
     }
   }
 
-  const slug = (data.serviceTitle || data.orderNumber || data.platform || 'struk')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 32);
+  const filename = buildThermalFilename(data, 'png');
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
-  a.download = `struk-${slug || 'thermal'}-${width}mm.png`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+  return filename;
 }

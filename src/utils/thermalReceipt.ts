@@ -121,7 +121,7 @@ export const DEFAULT_SHOP_PROFILE: ThermalShopProfile = {
   phone: '',
   footer: 'Terima kasih sudah berbelanja!',
   defaultAdminFee: 0,
-  boldAll: false,
+  boldAll: true,
   showHeader: true,
   showPlatform: false,
   showOrderMeta: true,
@@ -195,9 +195,9 @@ export function normalizeThermalData(raw: Partial<ThermalReceiptData>): ThermalR
     manualTotal: Number(raw.manualTotal) || 0,
     boldTitle: raw.boldTitle ?? true,
     boldTotal: raw.boldTotal ?? true,
-    boldAmounts: raw.boldAmounts ?? false,
+    boldAmounts: raw.boldAmounts ?? true,
     boldStatus: raw.boldStatus ?? true,
-    boldFooter: raw.boldFooter ?? false,
+    boldFooter: raw.boldFooter ?? true,
   };
 }
 
@@ -207,7 +207,7 @@ export function loadShopProfile(): ThermalShopProfile {
       localStorage.getItem(PROFILE_STORAGE_KEY) ?? localStorage.getItem(LEGACY_PROFILE_KEY);
     if (!raw) return DEFAULT_SHOP_PROFILE;
     const parsed = JSON.parse(raw) as Partial<ThermalShopProfile>;
-    return { ...DEFAULT_SHOP_PROFILE, ...parsed };
+    return { ...DEFAULT_SHOP_PROFILE, ...parsed, boldAll: true };
   } catch {
     return DEFAULT_SHOP_PROFILE;
   }
@@ -239,6 +239,75 @@ export function saveThermalGeminiKey(key: string) {
   }
 }
 
+export function getThermalEntryFingerprint(entry: ThermalHistoryEntry): string {
+  const norm = (s?: string) => (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (entry.mode === 'image') {
+    const img = entry.imageDataUrl ?? '';
+    const imgSig = img ? `${img.length}:${img.slice(0, 64)}:${img.slice(-32)}` : 'noimg';
+    const opts = entry.imageOptions;
+    return JSON.stringify([
+      'image',
+      entry.paperWidth,
+      opts?.grayscale ?? true,
+      opts?.contrast ?? 145,
+      opts?.brightness ?? 105,
+      norm(opts?.headerText),
+      norm(opts?.footerText),
+      imgSig,
+    ]);
+  }
+  const d = entry.data ? normalizeThermalData(entry.data) : undefined;
+  if (!d) return `empty:${entry.id}`;
+  return JSON.stringify([
+    'text',
+    entry.paperWidth,
+    d.kind,
+    norm(d.serviceTitle),
+    norm(d.platform),
+    norm(d.orderNumber),
+    norm(d.date),
+    norm(d.time),
+    norm(d.status),
+    norm(d.customerName),
+    norm(d.customerAddress),
+    norm(d.courier),
+    Math.round(d.billAmount || 0),
+    Math.round(d.adminFee || 0),
+    Math.round(d.shippingFee || 0),
+    Math.round(d.discount || 0),
+    Boolean(d.autoTotal),
+    d.autoTotal ? 0 : Math.round(d.manualTotal || 0),
+    norm(d.note),
+    d.detailRows
+      .filter((r) => r.label.trim() || r.value.trim())
+      .map((r) => [norm(r.label), norm(r.value)]),
+    d.items.map((it) => [norm(it.name), Number(it.qty) || 0, Math.round(it.price || 0)]),
+  ]);
+}
+
+export function dedupeThermalHistory(entries: ThermalHistoryEntry[]): {
+  unique: ThermalHistoryEntry[];
+  removedIds: string[];
+} {
+  const sorted = [...entries].sort(
+    (a, b) => (Date.parse(b.printedAt) || 0) - (Date.parse(a.printedAt) || 0)
+  );
+  const seen = new Set<string>();
+  const unique: ThermalHistoryEntry[] = [];
+  const removedIds: string[] = [];
+
+  for (const entry of sorted) {
+    const fp = getThermalEntryFingerprint(entry);
+    if (seen.has(fp)) {
+      removedIds.push(entry.id);
+      continue;
+    }
+    seen.add(fp);
+    unique.push(entry);
+  }
+  return { unique, removedIds };
+}
+
 export function loadThermalHistory(): ThermalHistoryEntry[] {
   try {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
@@ -247,25 +316,26 @@ export function loadThermalHistory(): ThermalHistoryEntry[] {
     if (!Array.isArray(parsed)) return [];
     const normalized = (parsed as ThermalHistoryEntry[]).map((entry) => ({
       ...entry,
-      profileSnapshot: { ...DEFAULT_SHOP_PROFILE, ...(entry.profileSnapshot ?? {}) },
+      profileSnapshot: { ...DEFAULT_SHOP_PROFILE, ...(entry.profileSnapshot ?? {}), boldAll: true },
       data: entry.data ? normalizeThermalData(entry.data) : undefined,
     }));
     const pruned = pruneExpiredThermalHistory(normalized);
-    if (pruned.length !== normalized.length) {
+    const { unique } = dedupeThermalHistory(pruned);
+    if (unique.length !== normalized.length) {
       try {
-        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(pruned));
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(unique));
       } catch {
         // ignore quota errors
       }
     }
-    return pruned;
+    return unique;
   } catch {
     return [];
   }
 }
 
 export function saveThermalHistory(entries: ThermalHistoryEntry[]): ThermalHistoryEntry[] {
-  const fresh = pruneExpiredThermalHistory(entries);
+  const { unique: fresh } = dedupeThermalHistory(pruneExpiredThermalHistory(entries));
   try {
     localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(fresh));
     return fresh;
@@ -975,6 +1045,47 @@ function buildFontPx(fontSize: ThermalFontSize, width: ThermalPaperWidth): numbe
   return fontSize === 'sm' ? 9.5 : fontSize === 'lg' ? 12.5 : 11;
 }
 
+export function buildThermalFilename(data: ThermalReceiptData, ext = 'png'): string {
+  const sanitize = (s: string) =>
+    s
+      .replace(/[<>:"/\\|?*\x00-\x1F]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s.-]+|[\s.-]+$/g, '');
+
+  const rawTitle = (data.kind === 'bill' ? data.serviceTitle : data.platform) || 'Struk';
+  let prefix = sanitize(rawTitle);
+  if (/pln/i.test(prefix)) {
+    prefix = /token/i.test(prefix) ? 'Token PLN' : 'PLN';
+  } else if (prefix.length > 26) {
+    prefix = prefix.slice(0, 26).trim();
+  }
+
+  let subject = '';
+  if (data.kind === 'bill') {
+    const nameRow = data.detailRows.find(
+      (r) =>
+        /nama(\s*pelanggan)?|atas\s*nama|pemilik|penerima/i.test(r.label) &&
+        r.value.trim()
+    );
+    const idRow = data.detailRows.find(
+      (r) =>
+        /id\s*pel|no\.?\s*pel|nomor\s*pel|no\.?\s*meter|no\.?\s*rekening|id\s*tagihan|no\.?\s*kontrak|no\.?\s*va/i.test(
+          r.label
+        ) && r.value.trim()
+    );
+    subject = sanitize(nameRow?.value || idRow?.value || data.orderNumber || '');
+  } else {
+    subject = sanitize(data.customerName || data.orderNumber || '');
+  }
+
+  if (subject.length > 40) subject = subject.slice(0, 40).trim();
+  const datePart = sanitize((data.date || '').replace(/\//g, '-'));
+  const main = subject ? `${prefix || 'Struk'} - ${subject}` : prefix || 'Struk';
+  const base = sanitize(datePart ? `${main} ${datePart}` : main) || 'Struk-Thermal';
+  const cleanExt = ext.replace(/^\.+/, '').trim();
+  return cleanExt ? `${base}.${cleanExt}` : base;
+}
+
 export function printThermalTextReceipt(
   profile: ThermalShopProfile,
   data: ThermalReceiptData,
@@ -1014,7 +1125,7 @@ export function printThermalTextReceipt(
 <html lang="id">
 <head>
 <meta charset="utf-8" />
-<title>Struk ${escapeHtml(data.serviceTitle || data.orderNumber || data.platform)}</title>
+<title>${escapeHtml(buildThermalFilename(data, ''))}</title>
 <style>
   @page { size: ${mm} auto; margin: 0; }
   * { box-sizing: border-box; }

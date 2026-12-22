@@ -1,18 +1,20 @@
 import {
   Bluetooth,
   BluetoothConnected,
-  Bold,
   BookmarkPlus,
   Check,
   ChevronDown,
+  Cloud,
   Copy,
   Download,
+  FileText,
   History,
   Image as ImageIcon,
   Loader2,
   Moon,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Search,
   Store,
@@ -23,6 +25,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
+import {
+  clearThermalHistoryFromCloud,
+  deleteThermalHistoryFromCloud,
+  syncThermalHistoryWithCloud,
+  upsertThermalHistoryToCloud,
+} from '../services/thermalCloudSync';
 import {
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
@@ -38,6 +46,7 @@ import {
   computeThermalTotals,
   createEmptyThermalData,
   formatThermalPlainText,
+  getThermalEntryFingerprint,
   loadShopProfile,
   loadThermalGeminiKey,
   loadThermalHistory,
@@ -99,32 +108,6 @@ function formatTimestampID(iso: string): string {
   });
 }
 
-function BoldToggleBtn({
-  active,
-  onClick,
-  title,
-}: {
-  active?: boolean;
-  onClick: () => void;
-  title: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      aria-pressed={Boolean(active)}
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-xs transition ${
-        active
-          ? 'border-zinc-900 bg-zinc-900 text-white'
-          : 'border-zinc-200 bg-white text-zinc-500 hover:border-zinc-400 hover:text-zinc-900'
-      }`}
-    >
-      <Bold size={13} strokeWidth={active ? 2.8 : 2} />
-    </button>
-  );
-}
-
 export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {}) {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -142,9 +125,31 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
   const [profile, setProfile] = useState<ThermalShopProfile>(() => loadShopProfile());
   const [geminiKey, setGeminiKey] = useState<string>(() => loadThermalGeminiKey());
   const [profileOpen, setProfileOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   const [history, setHistory] = useState<ThermalHistoryEntry[]>(() => loadThermalHistory());
   const [historyQuery, setHistoryQuery] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudInfo, setCloudInfo] = useState<{ connected: boolean; text: string }>({
+    connected: false,
+    text: 'Lokal saja',
+  });
+
+  const handleSyncCloudHistory = useCallback(async (current?: ThermalHistoryEntry[]) => {
+    setCloudBusy(true);
+    const res = await syncThermalHistoryWithCloud(current ?? loadThermalHistory());
+    setHistory(res.entries);
+    setCloudInfo({
+      connected: res.ok,
+      text: res.ok ? 'Cloud Sync Teks Aktif' : res.cloudEmail ? 'Gagal sync' : 'Lokal saja',
+    });
+    setCloudBusy(false);
+    return res;
+  }, []);
+
+  useEffect(() => {
+    void handleSyncCloudHistory();
+  }, [handleSyncCloudHistory]);
 
   const [data, setData] = useState<ThermalReceiptData>(() =>
     createEmptyThermalData('bill', loadShopProfile().defaultAdminFee)
@@ -165,7 +170,26 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
   const [scanStatus, setScanStatus] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [downloadedId, setDownloadedId] = useState<string | null>(null);
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [toast, setToast] = useState<{ id: number; text: string; tone: 'ok' | 'info' | 'err' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  const showToast = useCallback((text: string, tone: 'ok' | 'info' | 'err' = 'ok') => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Web Bluetooth state (ESC/POS direct print — works in Bluefy iOS, Chrome/Edge Android & Desktop)
   const btSupported = isWebBluetoothSupported();
@@ -258,13 +282,38 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         };
       }
 
-      const next = saveThermalHistory([entry, ...history]);
+      const fp = getThermalEntryFingerprint(entry);
+      const existingMatch = history.find((h) => getThermalEntryFingerprint(h) === fp);
+      const effectiveEntry: ThermalHistoryEntry = existingMatch
+        ? { ...entry, id: existingMatch.id }
+        : entry;
+
+      const next = saveThermalHistory([
+        effectiveEntry,
+        ...history.filter((h) => h.id !== effectiveEntry.id),
+      ]);
       setHistory(next);
+      if (effectiveEntry.mode === 'text') {
+        void upsertThermalHistoryToCloud(effectiveEntry).then((res) => {
+          if (res.ok && !res.skipped) {
+            setCloudInfo({ connected: true, text: 'Cloud Sync Teks Aktif' });
+          }
+        });
+      }
       if (!silent) {
-        setScanStatus('Struk disimpan ke Riwayat untuk reprint.');
+        setSavedFlash(true);
+        window.setTimeout(() => setSavedFlash(false), 1800);
+        const msg = existingMatch
+          ? 'Struk sudah ada di Riwayat (tidak diduplikasi).'
+          : effectiveEntry.mode === 'text' && cloudInfo.connected
+            ? 'Tersimpan ke Riwayat lokal & Supabase (teks saja).'
+            : 'Struk tersimpan ke Riwayat untuk reprint.';
+        setScanStatus(msg);
+        showToast(msg, existingMatch ? 'info' : 'ok');
       }
     },
     [
+      cloudInfo.connected,
       data,
       fontSize,
       history,
@@ -277,6 +326,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
       paperWidth,
       previewUrl,
       profile,
+      showToast,
     ]
   );
 
@@ -426,10 +476,29 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     }));
   };
 
+  const handleDownloadPng = (
+    key: string,
+    targetProfile: ThermalShopProfile,
+    targetData: ThermalReceiptData,
+    targetWidth: ThermalPaperWidth,
+    targetFontSize: ThermalFontSize,
+    saveHistory: boolean
+  ) => {
+    const filename = downloadThermalPng(targetProfile, targetData, targetWidth, targetFontSize);
+    setDownloadedId(key);
+    window.setTimeout(() => setDownloadedId((prev) => (prev === key ? null : prev)), 1800);
+    if (saveHistory) {
+      void saveCurrentToHistory(true);
+      setScanStatus(`PNG diunduh (${filename}) & disimpan ke Riwayat.`);
+    }
+    showToast(`PNG diunduh: ${filename}`, 'ok');
+  };
+
   const handlePrintText = () => {
     printThermalTextReceipt(profile, data, paperWidth, fontSize);
     void saveCurrentToHistory(true);
     setScanStatus('Jendela cetak dibuka & struk disimpan ke Riwayat.');
+    showToast('Jendela cetak dibuka & tersimpan ke Riwayat', 'info');
   };
 
   const handlePrintImage = () => {
@@ -444,6 +513,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     });
     void saveCurrentToHistory(true);
     setScanStatus('Jendela cetak dibuka & gambar disimpan ke Riwayat.');
+    showToast('Jendela cetak dibuka & tersimpan ke Riwayat', 'info');
   };
 
   const handleCopyPlainText = async (
@@ -457,8 +527,10 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
       await navigator.clipboard.writeText(txt);
       setCopiedId(copyKey);
       setTimeout(() => setCopiedId((prev) => (prev === copyKey ? null : prev)), 1800);
+      showToast('Teks struk disalin ke clipboard', 'ok');
     } catch {
       setScanError('Gagal menyalin ke clipboard.');
+      showToast('Gagal menyalin ke clipboard', 'err');
     }
   };
 
@@ -538,12 +610,17 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
   };
 
   const handleDeleteHistory = (id: string) => {
+    const target = history.find((h) => h.id === id);
     setHistory(saveThermalHistory(history.filter((h) => h.id !== id)));
+    if (target?.mode === 'text') {
+      void deleteThermalHistoryFromCloud(id);
+    }
   };
 
   const handleClearHistory = () => {
-    if (!window.confirm('Hapus semua riwayat struk thermal?')) return;
+    if (!window.confirm('Hapus semua riwayat struk thermal (lokal & Supabase)?')) return;
     setHistory(saveThermalHistory([]));
+    void clearThermalHistoryFromCloud();
   };
 
   const handleReset = () => {
@@ -557,7 +634,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     'h-8 w-full rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
   const labelCls = 'mb-1 block text-[11px] font-medium text-zinc-500';
 
-  const bAll = profile.boldAll;
+  const bAll = true;
   const previewWidthClass = paperWidth === '58' ? 'w-[232px]' : 'w-[304px]';
   const previewTextSize =
     paperWidth === '80'
@@ -664,18 +741,43 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                   </h2>
                   <InfoTooltip
                     align="left"
-                    text="Tersimpan lokal di browser ini (terpisah total dari DompetKu) dan otomatis terhapus setelah 1 tahun (365 hari). Klik Reprint untuk mencetak ulang langsung dengan style bold tersimpan."
+                    text="Riwayat struk teks/JSON otomatis tersinkron ke Supabase (tanpa gambar, ±1–2 KB/struk) bila sudah login DompetKu, dan tetap bisa dirender jadi PNG tajam kapan saja. Gambar bebas hanya tersimpan lokal. Retensi otomatis 1 tahun (365 hari)."
                   />
                 </div>
-                {history.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium ${
+                      cloudInfo.connected
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                    }`}
+                  >
+                    <Cloud size={12} /> {cloudInfo.text}
+                  </span>
                   <button
                     type="button"
-                    onClick={handleClearHistory}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    disabled={cloudBusy}
+                    onClick={() =>
+                      void handleSyncCloudHistory(history).then((res) =>
+                        showToast(res.message, res.ok ? 'ok' : 'err')
+                      )
+                    }
+                    title="Sinkronkan riwayat teks dengan Supabase"
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
                   >
-                    <Trash2 size={13} /> Hapus Semua
+                    {cloudBusy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                    Sync
                   </button>
-                )}
+                  {history.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearHistory}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 size={13} /> Hapus Semua
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="relative mt-3">
@@ -808,17 +910,28 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           <button
                             type="button"
                             onClick={() =>
-                              downloadThermalPng(
+                              handleDownloadPng(
+                                entry.id,
                                 entry.profileSnapshot,
                                 normalized,
                                 entry.paperWidth,
-                                entry.fontSize
+                                entry.fontSize,
+                                false
                               )
                             }
                             title="Unduh PNG 203 DPI"
-                            className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                            className={`inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition active:scale-[0.97] ${
+                              downloadedId === entry.id
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                            }`}
                           >
-                            <Download size={13} /> PNG
+                            {downloadedId === entry.id ? (
+                              <Check size={13} className="text-emerald-600" />
+                            ) : (
+                              <Download size={13} />
+                            )}
+                            {downloadedId === entry.id ? 'Terunduh!' : 'PNG'}
                           </button>
                         )}
                         {normalized && (
@@ -1140,32 +1253,40 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                 </section>
 
                 {mode === 'text' ? (
-                  <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-zinc-900">
-                        {data.kind === 'bill' ? 'Detail Tagihan & Gaya Bold' : 'Detail Pesanan & Item'}
-                      </h3>
-                      <span className="text-[11px] text-zinc-400">
-                        Klik tombol <strong>B</strong> untuk menebalkan baris
-                      </span>
-                    </div>
+                  <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setDetailOpen((v) => !v)}
+                      aria-expanded={detailOpen}
+                      className="flex w-full items-center justify-between gap-2 text-left"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText size={15} className="shrink-0 text-blue-600" />
+                        <span className="truncate text-sm font-semibold text-zinc-900">
+                          {data.kind === 'bill'
+                            ? `Detail Tagihan (${data.serviceTitle || 'Tagihan'} · ${data.detailRows.length} baris)`
+                            : `Detail Pesanan (${data.platform || 'Order'} · ${data.items.length} item)`}
+                        </span>
+                      </div>
+                      <ChevronDown
+                        size={15}
+                        className={`shrink-0 text-zinc-400 transition-transform ${
+                          detailOpen ? 'rotate-0' : '-rotate-90'
+                        }`}
+                      />
+                    </button>
 
+                    {detailOpen && (
+                      <div className="mt-3 space-y-4 border-t border-zinc-100 pt-3">
                     {data.kind === 'bill' && (
                       <div>
                         <label className={labelCls}>Judul Layanan (AETRA, Tagihan PLN, BPJS, dll)</label>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            value={data.serviceTitle}
-                            onChange={(e) => setData((d) => ({ ...d, serviceTitle: e.target.value }))}
-                            placeholder="Mis. TAGIHAN PLN / AETRA TANGERANG"
-                            className={inputCls}
-                          />
-                          <BoldToggleBtn
-                            active={data.boldTitle}
-                            onClick={() => setData((d) => ({ ...d, boldTitle: !d.boldTitle }))}
-                            title="Tebalkan judul layanan"
-                          />
-                        </div>
+                        <input
+                          value={data.serviceTitle}
+                          onChange={(e) => setData((d) => ({ ...d, serviceTitle: e.target.value }))}
+                          placeholder="Mis. TAGIHAN PLN / AETRA TANGERANG"
+                          className={inputCls}
+                        />
                       </div>
                     )}
 
@@ -1200,23 +1321,14 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                       </div>
                       <div>
                         <label className={labelCls}>Status</label>
-                        <div className="flex items-center gap-1">
-                          <div className="flex-1 min-w-0">
-                            <Select
-                              value={data.status}
-                              onChange={(v) =>
-                                setData((d) => ({ ...d, status: v as ThermalReceiptData['status'] }))
-                              }
-                              ariaLabel="Pilih status"
-                              options={STATUS_OPTIONS}
-                            />
-                          </div>
-                          <BoldToggleBtn
-                            active={data.boldStatus}
-                            onClick={() => setData((d) => ({ ...d, boldStatus: !d.boldStatus }))}
-                            title="Tebalkan status"
-                          />
-                        </div>
+                        <Select
+                          value={data.status}
+                          onChange={(v) =>
+                            setData((d) => ({ ...d, status: v as ThermalReceiptData['status'] }))
+                          }
+                          ariaLabel="Pilih status"
+                          options={STATUS_OPTIONS}
+                        />
                       </div>
 
                       {profile.showPlatform && (
@@ -1267,7 +1379,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           {data.detailRows.map((row) => (
                             <div
                               key={row.id}
-                              className="grid grid-cols-[120px_1fr_32px_32px] items-center gap-1.5 sm:grid-cols-[148px_1fr_32px_32px]"
+                              className="grid grid-cols-[120px_1fr_32px] items-center gap-1.5 sm:grid-cols-[148px_1fr_32px]"
                             >
                               <input
                                 value={row.label}
@@ -1279,12 +1391,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                                 value={row.value}
                                 onChange={(e) => updateDetailRow(row.id, { value: e.target.value })}
                                 placeholder="Isi (mis. 546401484816)"
-                                className={`${inputCls} ${row.bold ? 'font-bold' : ''}`}
-                              />
-                              <BoldToggleBtn
-                                active={row.bold}
-                                onClick={() => updateDetailRow(row.id, { bold: !row.bold })}
-                                title={`Tebalkan baris ${row.label || ''}`}
+                                className={inputCls}
                               />
                               <button
                                 type="button"
@@ -1349,13 +1456,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                             {data.items.map((item) => (
                               <div
                                 key={item.id}
-                                className="grid grid-cols-[1fr_52px_92px_32px_32px] items-center gap-1.5"
+                                className="grid grid-cols-[1fr_52px_92px_32px] items-center gap-1.5"
                               >
                                 <input
                                   value={item.name}
                                   onChange={(e) => updateItem(item.id, { name: e.target.value })}
                                   placeholder="Nama barang"
-                                  className={`${inputCls} ${item.bold ? 'font-bold' : ''}`}
+                                  className={inputCls}
                                 />
                                 <input
                                   type="number"
@@ -1377,11 +1484,6 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                                   }
                                   placeholder="Harga"
                                   className={`${inputCls} text-right tabular-nums`}
-                                />
-                                <BoldToggleBtn
-                                  active={item.bold}
-                                  onClick={() => updateItem(item.id, { bold: !item.bold })}
-                                  title="Tebalkan item"
                                 />
                                 <button
                                   type="button"
@@ -1405,52 +1507,36 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         {data.kind === 'bill' && (
                           <div>
                             <label className={labelCls}>Tagihan Pokok (Rp)</label>
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="number"
-                                min={0}
-                                value={data.billAmount || ''}
-                                onChange={(e) =>
-                                  setData((d) => ({
-                                    ...d,
-                                    billAmount: Math.max(0, Math.round(Number(e.target.value) || 0)),
-                                  }))
-                                }
-                                placeholder="0"
-                                className={`${inputCls} text-right tabular-nums`}
-                              />
-                              <BoldToggleBtn
-                                active={data.boldAmounts}
-                                onClick={() => setData((d) => ({ ...d, boldAmounts: !d.boldAmounts }))}
-                                title="Tebalkan nominal rincian"
-                              />
-                            </div>
-                          </div>
-                        )}
-                        <div>
-                          <label className={labelCls}>Biaya Admin (Rp)</label>
-                          <div className="flex items-center gap-1">
                             <input
                               type="number"
                               min={0}
-                              value={data.adminFee || ''}
+                              value={data.billAmount || ''}
                               onChange={(e) =>
                                 setData((d) => ({
                                   ...d,
-                                  adminFee: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                  billAmount: Math.max(0, Math.round(Number(e.target.value) || 0)),
                                 }))
                               }
                               placeholder="0"
                               className={`${inputCls} text-right tabular-nums`}
                             />
-                            {data.kind !== 'bill' && (
-                              <BoldToggleBtn
-                                active={data.boldAmounts}
-                                onClick={() => setData((d) => ({ ...d, boldAmounts: !d.boldAmounts }))}
-                                title="Tebalkan nominal rincian"
-                              />
-                            )}
                           </div>
+                        )}
+                        <div>
+                          <label className={labelCls}>Biaya Admin (Rp)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={data.adminFee || ''}
+                            onChange={(e) =>
+                              setData((d) => ({
+                                ...d,
+                                adminFee: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                              }))
+                            }
+                            placeholder="0"
+                            className={`${inputCls} text-right tabular-nums`}
+                          />
                         </div>
                         {data.kind === 'order' && (
                           <div>
@@ -1520,28 +1606,21 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-700">
-                          <input
-                            type="checkbox"
-                            checked={data.autoTotal}
-                            onChange={(e) =>
-                              setData((d) => ({
-                                ...d,
-                                autoTotal: e.target.checked,
-                                manualTotal: e.target.checked ? totals.computed : totals.grandTotal,
-                              }))
-                            }
-                            className="rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
-                          />
-                          Total Otomatis
-                        </label>
-                        <BoldToggleBtn
-                          active={data.boldTotal}
-                          onClick={() => setData((d) => ({ ...d, boldTotal: !d.boldTotal }))}
-                          title="Tebalkan TOTAL BAYAR"
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-700">
+                        <input
+                          type="checkbox"
+                          checked={data.autoTotal}
+                          onChange={(e) =>
+                            setData((d) => ({
+                              ...d,
+                              autoTotal: e.target.checked,
+                              manualTotal: e.target.checked ? totals.computed : totals.grandTotal,
+                            }))
+                          }
+                          className="rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
                         />
-                      </div>
+                        Total Otomatis
+                      </label>
                       {data.autoTotal ? (
                         <span className="text-sm font-bold text-zinc-950 tabular-nums">
                           {formatIDR(totals.grandTotal)}
@@ -1574,22 +1653,17 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         />
                       </div>
                       <div>
-                        <label className={labelCls}>Footer Struk & Bold</label>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            value={profile.footer}
-                            onChange={(e) => setProfile((p) => ({ ...p, footer: e.target.value }))}
-                            placeholder="Terima kasih!"
-                            className={inputCls}
-                          />
-                          <BoldToggleBtn
-                            active={data.boldFooter}
-                            onClick={() => setData((d) => ({ ...d, boldFooter: !d.boldFooter }))}
-                            title="Tebalkan footer"
-                          />
-                        </div>
+                        <label className={labelCls}>Footer Struk</label>
+                        <input
+                          value={profile.footer}
+                          onChange={(e) => setProfile((p) => ({ ...p, footer: e.target.value }))}
+                          placeholder="Terima kasih!"
+                          className={inputCls}
+                        />
                       </div>
                     </div>
+                      </div>
+                    )}
                   </section>
                 ) : (
                   <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3">
@@ -1675,39 +1749,25 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                     </div>
 
                     {mode === 'text' && (
-                      <div className="flex items-center gap-1.5">
-                        <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-[11px] font-medium">
-                          {(
-                            [
-                              { k: 'sm', l: 'S' },
-                              { k: 'md', l: 'M' },
-                              { k: 'lg', l: 'L' },
-                            ] as Array<{ k: ThermalFontSize; l: string }>
-                          ).map((f) => (
-                            <button
-                              key={f.k}
-                              type="button"
-                              onClick={() => setFontSize(f.k)}
-                              className={`rounded-sm px-2 py-1 transition ${
-                                fontSize === f.k ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
-                              }`}
-                            >
-                              {f.l}
-                            </button>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setProfile((p) => ({ ...p, boldAll: !p.boldAll }))}
-                          title="Tebalkan seluruh struk (bagus untuk printer thermal yang agak pudar)"
-                          className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition ${
-                            bAll
-                              ? 'border-zinc-900 bg-zinc-900 text-white'
-                              : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
-                          }`}
-                        >
-                          <Bold size={12} strokeWidth={2.8} /> Semua
-                        </button>
+                      <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-[11px] font-medium">
+                        {(
+                          [
+                            { k: 'sm', l: 'S' },
+                            { k: 'md', l: 'M' },
+                            { k: 'lg', l: 'L' },
+                          ] as Array<{ k: ThermalFontSize; l: string }>
+                        ).map((f) => (
+                          <button
+                            key={f.k}
+                            type="button"
+                            onClick={() => setFontSize(f.k)}
+                            className={`rounded-sm px-2 py-1 transition ${
+                              fontSize === f.k ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+                            }`}
+                          >
+                            {f.l}
+                          </button>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -2041,14 +2101,28 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              downloadThermalPng(profile, data, paperWidth, fontSize);
-                              void saveCurrentToHistory(true);
-                              setScanStatus(`Struk PNG (${paperWidth}mm) diunduh & disimpan ke Riwayat.`);
-                            }}
-                            className="flex h-8 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-800 shadow-2xs transition hover:bg-zinc-50"
+                            onClick={() =>
+                              handleDownloadPng(
+                                'preview',
+                                profile,
+                                data,
+                                paperWidth,
+                                fontSize,
+                                true
+                              )
+                            }
+                            className={`flex h-8 items-center justify-center gap-1 rounded-md border text-[11px] font-medium shadow-2xs transition active:scale-[0.97] ${
+                              downloadedId === 'preview'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                            }`}
                           >
-                            <Download size={13} /> Unduh PNG
+                            {downloadedId === 'preview' ? (
+                              <Check size={13} className="text-emerald-600" />
+                            ) : (
+                              <Download size={13} />
+                            )}
+                            {downloadedId === 'preview' ? 'Terunduh!' : 'Unduh PNG'}
                           </button>
                         </div>
 
@@ -2056,7 +2130,11 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           <button
                             type="button"
                             onClick={() => void handleCopyPlainText('preview', profile, data, paperWidth)}
-                            className="flex h-8 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-800 shadow-2xs transition hover:bg-zinc-50"
+                            className={`flex h-8 items-center justify-center gap-1 rounded-md border text-[11px] font-medium shadow-2xs transition active:scale-[0.97] ${
+                              copiedId === 'preview'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                            }`}
                           >
                             {copiedId === 'preview' ? (
                               <Check size={13} className="text-emerald-600" />
@@ -2068,9 +2146,18 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           <button
                             type="button"
                             onClick={() => void saveCurrentToHistory(false)}
-                            className="flex h-8 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-800 shadow-2xs transition hover:bg-zinc-50"
+                            className={`flex h-8 items-center justify-center gap-1 rounded-md border text-[11px] font-medium shadow-2xs transition active:scale-[0.97] ${
+                              savedFlash
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                            }`}
                           >
-                            <BookmarkPlus size={13} /> Simpan
+                            {savedFlash ? (
+                              <Check size={13} className="text-emerald-600" />
+                            ) : (
+                              <BookmarkPlus size={13} />
+                            )}
+                            {savedFlash ? 'Tersimpan!' : 'Simpan'}
                           </button>
                         </div>
                       </>
@@ -2088,9 +2175,18 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           type="button"
                           disabled={!previewUrl}
                           onClick={() => void saveCurrentToHistory(false)}
-                          className="flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white text-xs font-medium text-zinc-800 shadow-2xs transition hover:bg-zinc-50 disabled:opacity-40"
+                          className={`flex h-8 w-full items-center justify-center gap-1.5 rounded-md border text-xs font-medium shadow-2xs transition active:scale-[0.97] disabled:opacity-40 ${
+                            savedFlash
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
+                          }`}
                         >
-                          <BookmarkPlus size={13} /> Simpan ke Riwayat
+                          {savedFlash ? (
+                            <Check size={13} className="text-emerald-600" />
+                          ) : (
+                            <BookmarkPlus size={13} />
+                          )}
+                          {savedFlash ? 'Tersimpan!' : 'Simpan ke Riwayat'}
                         </button>
                       </>
                     )}
@@ -2104,6 +2200,21 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
           </div>
         )}
       </main>
+
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          aria-live="polite"
+          data-preserve-theme="true"
+          className={`fixed bottom-20 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium shadow-lg lg:bottom-6 ${
+            toast.tone === 'err' ? 'thermal-toast-err' : 'thermal-toast'
+          }`}
+        >
+          {toast.tone === 'ok' && <Check size={14} className="shrink-0 text-emerald-400" />}
+          <span className="truncate">{toast.text}</span>
+        </div>
+      )}
     </div>
   );
 }

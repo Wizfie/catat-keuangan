@@ -156,6 +156,31 @@ create policy "telegram_links_update_own" on public.telegram_links for update to
 create policy "telegram_links_delete_own" on public.telegram_links for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- =============================================================================
+-- Thermal Receipt Print History (text/JSON only — no images, 1-year retention)
+-- Isolated from personal finance tables (wallets, transactions, budgets).
+-- =============================================================================
+create table if not exists public.thermal_print_history (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  printed_at timestamptz not null default now(),
+  paper_width text not null default '58' check (paper_width in ('58', '80')),
+  font_size text not null default 'md' check (font_size in ('sm', 'md', 'lg')),
+  profile_snapshot jsonb not null default '{}'::jsonb,
+  receipt_data jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_thermal_history_user_printed
+  on public.thermal_print_history(user_id, printed_at desc);
+
+alter table public.thermal_print_history enable row level security;
+
+create policy "thermal_history_select_own" on public.thermal_print_history for select to authenticated using ((select auth.uid()) = user_id);
+create policy "thermal_history_insert_own" on public.thermal_print_history for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "thermal_history_update_own" on public.thermal_print_history for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "thermal_history_delete_own" on public.thermal_print_history for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- =============================================================================
 -- Supabase Realtime Setup (idempotent)
 -- Enables live INSERT / UPDATE / DELETE streaming across devices, Bot Telegram,
 -- and iOS Shortcuts / Widget.
