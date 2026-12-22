@@ -647,8 +647,53 @@ function isChatAllowed(chatId: number): boolean {
   return ALLOWED_CHAT_IDS.size === 0 || ALLOWED_CHAT_IDS.has(String(chatId));
 }
 
+const STATUS_CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type, apikey',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+};
+
 Deno.serve(async (req) => {
-  if (req.method !== 'POST') return new Response('DompetKu Telegram Bot Webhook OK', { status: 200 });
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: STATUS_CORS });
+  }
+  if (req.method === 'GET') {
+    const authHeader = req.headers.get('authorization') ?? '';
+    const jwt = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    if (!jwt) {
+      return new Response('DompetKu Telegram Bot Webhook OK', { status: 200 });
+    }
+    const { data: userData, error: userErr } = await supabase.auth.getUser(jwt);
+    if (userErr || !userData?.user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...STATUS_CORS, 'Content-Type': 'application/json' },
+      });
+    }
+    const { data: linkRow } = await supabase
+      .from('telegram_links')
+      .select('telegram_chat_id, username')
+      .eq('user_id', userData.user.id)
+      .maybeSingle();
+
+    return new Response(
+      JSON.stringify({
+        telegramBotToken: Boolean(TELEGRAM_BOT_TOKEN),
+        telegramWebhookSecret: Boolean(TELEGRAM_WEBHOOK_SECRET),
+        allowedChatIds: ALLOWED_CHAT_IDS.size > 0,
+        geminiApiKey: Boolean(GEMINI_API_KEY),
+        ocrSpaceApiKey: Boolean(OCR_SPACE_API_KEY),
+        linked: Boolean(linkRow?.telegram_chat_id),
+        linkedChatId: linkRow?.telegram_chat_id ? String(linkRow.telegram_chat_id) : null,
+        linkedUsername: linkRow?.username ?? null,
+      }),
+      {
+        status: 200,
+        headers: { ...STATUS_CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      }
+    );
+  }
+  if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
   if (!TELEGRAM_WEBHOOK_SECRET) {
     console.error('TELEGRAM_WEBHOOK_SECRET is not configured — rejecting webhook request (fail-closed)');
     return new Response('Webhook secret not configured', { status: 500 });

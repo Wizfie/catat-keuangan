@@ -10,9 +10,10 @@ import {
   Smartphone,
   Sparkles,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import {
+  getSupabaseSession,
   pullStateFromSupabase,
   pushStateToSupabase,
   signInSupabase,
@@ -53,10 +54,59 @@ export function TelegramSyncView() {
   const [widgetToken, setWidgetToken] = useState('');
   const [copiedWidget, setCopiedWidget] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [serverSecrets, setServerSecrets] = useState<{
+    telegramBotToken: boolean;
+    telegramWebhookSecret: boolean;
+    allowedChatIds: boolean;
+    geminiApiKey: boolean;
+    ocrSpaceApiKey: boolean;
+    linked: boolean;
+    linkedChatId: string | null;
+    linkedUsername: string | null;
+  } | null>(null);
+  const [checkingSecrets, setCheckingSecrets] = useState(false);
+  const [secretsCheckErr, setSecretsCheckErr] = useState<string | null>(null);
   const hasEnvUrl = Boolean((import.meta.env.VITE_SUPABASE_URL ?? '').trim());
   const hasEnvAnon = Boolean((import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim());
   const hasLegacyGemini = Boolean(integration.geminiApiKey.trim());
   const hasLegacyTg = Boolean(integration.telegramBotToken.trim() || integration.telegramChatId.trim());
+
+  const fetchServerSecretStatus = async () => {
+    const baseUrl = (integration.supabaseUrl || import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    if (!baseUrl || !authEmail) {
+      setServerSecrets(null);
+      return;
+    }
+    setCheckingSecrets(true);
+    setSecretsCheckErr(null);
+    try {
+      const session = await getSupabaseSession(integration);
+      if (!session?.access_token) {
+        setServerSecrets(null);
+        return;
+      }
+      const res = await fetch(`${baseUrl}/functions/v1/telegram-bot`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!res.ok) throw new Error(`Status ${res.status}`);
+      const json = (await res.json()) as NonNullable<typeof serverSecrets>;
+      setServerSecrets(json);
+    } catch {
+      setSecretsCheckErr('Gagal cek status secrets server.');
+    } finally {
+      setCheckingSecrets(false);
+    }
+  };
+
+  useEffect(() => {
+    if (authEmail) {
+      void fetchServerSecretStatus();
+    } else {
+      setServerSecrets(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authEmail]);
 
   const handleCopyIosWidget = async () => {
     const appOrigin =
@@ -181,10 +231,32 @@ const CONFIG = {
               {hasLegacyGemini ? 'Key Lokal Ada' : 'Server Secrets / OCR Lokal'}
             </span>
           </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {[
+              { label: 'GEMINI_API_KEY', value: serverSecrets?.geminiApiKey },
+              { label: 'OCR_SPACE_API_KEY', value: serverSecrets?.ocrSpaceApiKey },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-[11px]"
+              >
+                <code className="truncate text-zinc-600">{item.label}</code>
+                <span
+                  className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                    item.value === true
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : item.value === false
+                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                  }`}
+                >
+                  {item.value === true ? 'Terisi' : item.value === false ? 'Belum diset' : 'Login dulu'}
+                </span>
+              </div>
+            ))}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
-            <span>
-              Dikelola aman di Supabase Secrets (<code>GEMINI_API_KEY</code> &amp; <code>OCR_SPACE_API_KEY</code>) — tidak ditampilkan di browser.
-            </span>
+            <span>Di browser otomatis memakai OCR lokal gratis Tesseract.js.</span>
             {hasLegacyGemini && (
               <button
                 type="button"
@@ -393,11 +465,60 @@ const CONFIG = {
             </span>
           </div>
 
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2 text-[11px] text-zinc-600">
-            <p>
-              Variabel server: <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_WEBHOOK_SECRET</code>,{' '}
-              <code>ALLOWED_TELEGRAM_CHAT_IDS</code>.
-            </p>
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2.5 text-[11px] text-zinc-600">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {[
+                { label: 'TELEGRAM_BOT_TOKEN', value: serverSecrets?.telegramBotToken },
+                { label: 'TELEGRAM_WEBHOOK_SECRET', value: serverSecrets?.telegramWebhookSecret },
+                { label: 'ALLOWED_TELEGRAM_CHAT_IDS', value: serverSecrets?.allowedChatIds },
+                {
+                  label: 'Tautan Akun Telegram',
+                  value: serverSecrets?.linked,
+                  okText: serverSecrets?.linkedUsername
+                    ? `Tertaut (@${serverSecrets.linkedUsername})`
+                    : 'Tertaut',
+                  failText: 'Belum ditautkan',
+                },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5"
+                >
+                  <code className="truncate text-zinc-600">{item.label}</code>
+                  <span
+                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                      item.value === true
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : item.value === false
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                    }`}
+                  >
+                    {item.value === true
+                      ? item.okText ?? 'Terisi'
+                      : item.value === false
+                        ? item.failText ?? 'Belum diset'
+                        : 'Login dulu'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {authEmail && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={checkingSecrets}
+                  onClick={() => void fetchServerSecretStatus()}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  {checkingSecrets ? <Loader2 size={11} className="animate-spin" /> : <Radio size={11} />}
+                  Cek Status Ulang
+                </button>
+                {secretsCheckErr && <span className="text-rose-600">{secretsCheckErr}</span>}
+              </div>
+            )}
+
             {hasLegacyTg && (
               <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-amber-800">
                 <span>Masih ada token/chat ID lama tersimpan di browser ini.</span>
