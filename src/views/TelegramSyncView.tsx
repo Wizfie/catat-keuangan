@@ -6,7 +6,7 @@ import {
   Loader2,
   LogOut,
   Radio,
-  Send,
+  ShieldCheck,
   Smartphone,
   Sparkles,
 } from 'lucide-react';
@@ -15,7 +15,6 @@ import { InfoTooltip } from '../components/InfoTooltip';
 import {
   pullStateFromSupabase,
   pushStateToSupabase,
-  sendTelegramDirectMessage,
   signInSupabase,
   signOutSupabase,
   signUpSupabase,
@@ -53,10 +52,11 @@ export function TelegramSyncView() {
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [widgetToken, setWidgetToken] = useState('');
   const [copiedWidget, setCopiedWidget] = useState(false);
-  const hasEnvSupabase = Boolean(
-    (import.meta.env.VITE_SUPABASE_URL ?? '').trim() &&
-      (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim()
-  );
+  const [copiedLink, setCopiedLink] = useState(false);
+  const hasEnvUrl = Boolean((import.meta.env.VITE_SUPABASE_URL ?? '').trim());
+  const hasEnvAnon = Boolean((import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim());
+  const hasLegacyGemini = Boolean(integration.geminiApiKey.trim());
+  const hasLegacyTg = Boolean(integration.telegramBotToken.trim() || integration.telegramChatId.trim());
 
   const handleCopyIosWidget = async () => {
     const appOrigin =
@@ -139,13 +139,11 @@ const CONFIG = {
     setAuthBusy(false);
   };
 
-  const handleTestRealTelegram = async () => {
-    const res = await sendTelegramDirectMessage(
-      integration.telegramBotToken,
-      integration.telegramChatId,
-      `<b>DompetKu Terhubung</b>\nNotifikasi alert budget, pengingat harian, dan input transaksi/struk siap digunakan.`
-    );
-    setSyncStatus(res.message);
+  const handleCopyLinkCommand = async () => {
+    if (!integration.supabaseUserId) return;
+    await navigator.clipboard.writeText(`/link ${integration.supabaseUserId}`);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
   };
 
   const inputCls =
@@ -164,20 +162,39 @@ const CONFIG = {
         </div>
 
         <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3.5 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
-            <Sparkles size={14} className="text-blue-600" /> AI Baca Struk (Gemini API)
-            <InfoTooltip
-              align="left"
-              text="Model gemini-4-hydrogen untuk membaca foto & PDF struk di browser. Untuk Bot Telegram produksi, pasang GEMINI_API_KEY di Edge Function / Cloudflare Worker."
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+              <Sparkles size={14} className="text-blue-600" /> AI Baca Struk (Gemini / OCR)
+              <InfoTooltip
+                align="left"
+                text="Untuk keamanan, GEMINI_API_KEY dan OCR_SPACE_API_KEY disimpan hanya di Supabase Edge Functions Secrets. Di browser otomatis memakai OCR lokal gratis Tesseract.js."
+              />
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                hasLegacyGemini
+                  ? 'border-amber-200 bg-amber-50 text-amber-700'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              <ShieldCheck size={11} />
+              {hasLegacyGemini ? 'Key Lokal Ada' : 'Server Secrets / OCR Lokal'}
+            </span>
           </div>
-          <input
-            type="password"
-            value={integration.geminiApiKey}
-            onChange={(e) => updateIntegration({ geminiApiKey: e.target.value })}
-            placeholder="AIza... (Opsional untuk OCR struk di browser)"
-            className={inputCls}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
+            <span>
+              Dikelola aman di Supabase Secrets (<code>GEMINI_API_KEY</code> &amp; <code>OCR_SPACE_API_KEY</code>) — tidak ditampilkan di browser.
+            </span>
+            {hasLegacyGemini && (
+              <button
+                type="button"
+                onClick={() => updateIntegration({ geminiApiKey: '' })}
+                className="shrink-0 font-medium text-rose-600 hover:underline"
+              >
+                Hapus key browser
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="space-y-3">
@@ -213,27 +230,28 @@ const CONFIG = {
             </span>
           </div>
 
-          {hasEnvSupabase ? (
-            <p className="text-[11px] text-emerald-700">
-              Koneksi Supabase sudah dikonfigurasi otomatis via environment build.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <input
-                value={integration.supabaseUrl}
-                onChange={(e) => updateIntegration({ supabaseUrl: e.target.value })}
-                placeholder="Supabase URL (https://xxx.supabase.co)"
-                className={inputCls}
-              />
-              <input
-                type="password"
-                value={integration.supabaseAnonKey}
-                onChange={(e) => updateIntegration({ supabaseAnonKey: e.target.value })}
-                placeholder="Supabase Publishable / Anon Key"
-                className={inputCls}
-              />
-            </div>
-          )}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {[
+              { label: 'VITE_SUPABASE_URL', ok: hasEnvUrl || Boolean(integration.supabaseUrl.trim()), viaEnv: hasEnvUrl },
+              { label: 'VITE_SUPABASE_ANON_KEY', ok: hasEnvAnon || Boolean(integration.supabaseAnonKey.trim()), viaEnv: hasEnvAnon },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[11px]"
+              >
+                <code className="truncate text-zinc-600">{item.label}</code>
+                <span
+                  className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                    item.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-rose-200 bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  {item.ok ? (item.viaEnv ? 'Terisi (Env)' : 'Terisi') : 'Belum diisi'}
+                </span>
+              </div>
+            ))}
+          </div>
 
           {/* Supabase Auth Box (required for strict RLS + Realtime) */}
           <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2">
@@ -362,38 +380,51 @@ const CONFIG = {
         </div>
 
         <div className="space-y-2.5 border-t border-zinc-100 pt-4">
-          <h4 className="text-xs font-semibold text-zinc-700">2. Bot Telegram (Alert & Webhook)</h4>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              type="password"
-              value={integration.telegramBotToken}
-              onChange={(e) => updateIntegration({ telegramBotToken: e.target.value })}
-              placeholder="Telegram Bot Token (@BotFather)"
-              className={inputCls}
-            />
-            <input
-              value={integration.telegramChatId}
-              onChange={(e) => updateIntegration({ telegramChatId: e.target.value })}
-              placeholder="Telegram Chat ID (@userinfobot)"
-              className={inputCls}
-            />
-          </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-600">
-              <input
-                type="checkbox"
-                checked={integration.telegramAlertOnBudget}
-                onChange={(e) => updateIntegration({ telegramAlertOnBudget: e.target.checked })}
+            <div className="flex items-center gap-1.5">
+              <h4 className="text-xs font-semibold text-zinc-700">2. Bot Telegram (Alert & Webhook)</h4>
+              <InfoTooltip
+                align="left"
+                text="Token & webhook secret disimpan aman di Supabase Edge Functions Secrets agar tidak pernah terekspos di browser."
               />
-              Alert Telegram otomatis saat budget terlampaui
-            </label>
-            <button
-              type="button"
-              onClick={handleTestRealTelegram}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-blue-600 shadow-2xs hover:bg-blue-50"
-            >
-              <Send size={12} /> Test Kirim
-            </button>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+              <ShieldCheck size={11} /> Dikelola di Supabase Secrets
+            </span>
+          </div>
+
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2 text-[11px] text-zinc-600">
+            <p>
+              Variabel server: <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_WEBHOOK_SECRET</code>,{' '}
+              <code>ALLOWED_TELEGRAM_CHAT_IDS</code>.
+            </p>
+            {hasLegacyTg && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-amber-800">
+                <span>Masih ada token/chat ID lama tersimpan di browser ini.</span>
+                <button
+                  type="button"
+                  onClick={() => updateIntegration({ telegramBotToken: '', telegramChatId: '' })}
+                  className="shrink-0 font-semibold text-rose-600 hover:underline"
+                >
+                  Hapus
+                </button>
+              </div>
+            )}
+            {integration.supabaseUserId && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <span className="truncate">
+                  Tautkan di chat bot: <code className="text-zinc-900">/link {integration.supabaseUserId}</code>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLinkCommand()}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-800 hover:bg-zinc-50"
+                >
+                  {copiedLink ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                  {copiedLink ? 'Tersalin!' : 'Salin /link'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
