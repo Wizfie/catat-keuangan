@@ -1,3 +1,0 @@
-name = "dompetku-telegram-bot"
-main = "telegram-worker.ts"
-compatibility_date = "2026-01-01"

@@ -207,7 +207,7 @@ const CONFIG = {
           <h3 className="text-sm font-semibold text-zinc-950">Integrasi & Cloud Sync</h3>
           <InfoTooltip
             align="left"
-            text="Opsional. Kredensial disimpan lokal di browser. File webhook backend tersedia di supabase/schema.sql, supabase/functions/telegram-bot, dan cloudflare-worker/."
+            text="Opsional. Data utama tersimpan lokal di browser; backend webhook & schema tersedia di supabase/schema.sql dan supabase/functions/telegram-bot."
           />
         </div>
 

@@ -647,15 +647,30 @@ function isChatAllowed(chatId: number): boolean {
   return ALLOWED_CHAT_IDS.size === 0 || ALLOWED_CHAT_IDS.has(String(chatId));
 }
 
-const STATUS_CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type, apikey',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-};
+const ALLOWED_WEB_ORIGINS = new Set([
+  'https://wallet.wizion.id',
+  'https://dompetku-app.pages.dev',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
+function getStatusCorsHeaders(req: Request): Record<string, string> {
+  const origin = (req.headers.get('origin') ?? '').trim();
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, content-type, apikey',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    Vary: 'Origin',
+  };
+  if (origin && ALLOWED_WEB_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
 
 Deno.serve(async (req) => {
+  const statusCors = getStatusCorsHeaders(req);
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: STATUS_CORS });
+    return new Response(null, { status: 204, headers: statusCors });
   }
   if (req.method === 'GET') {
     const authHeader = req.headers.get('authorization') ?? '';
@@ -667,7 +682,7 @@ Deno.serve(async (req) => {
     if (userErr || !userData?.user) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
-        headers: { ...STATUS_CORS, 'Content-Type': 'application/json' },
+        headers: { ...statusCors, 'Content-Type': 'application/json' },
       });
     }
     const { data: linkRow } = await supabase
@@ -689,7 +704,7 @@ Deno.serve(async (req) => {
       }),
       {
         status: 200,
-        headers: { ...STATUS_CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        headers: { ...statusCors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       }
     );
   }

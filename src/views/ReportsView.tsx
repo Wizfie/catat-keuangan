@@ -1,8 +1,8 @@
-import { CalendarClock, Download, FileSpreadsheet, FileText, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { CalendarClock, Download, FileSpreadsheet, FileText, Loader2, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
-import { pushStateToSupabase } from '../services/supabaseSync';
+import { clearRemoteUserData, pushStateToSupabase } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import {
   exportBackupJSON,
@@ -32,7 +32,54 @@ export function ReportsView() {
 
   const [scope, setScope] = useState<'month' | 'all'>('month');
   const [status, setStatus] = useState<string | null>(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const handleResetLocalOnly = () => {
+    resetEmptyData();
+    setResetConfirmOpen(false);
+    setStatus(
+      authEmail
+        ? 'Data lokal direset kosong. Data lama di Supabase TIDAK ikut dihapus — matikan Auto-Sync Realtime agar tidak tertarik kembali.'
+        : 'Data lokal direset kosong.'
+    );
+  };
+
+  const handleResetLocalAndCloud = async () => {
+    setResetBusy(true);
+    setStatus('Menghapus data lama di Supabase...');
+    const clearRes = await clearRemoteUserData(integration);
+    if (!clearRes.ok) {
+      setStatus(`${clearRes.message} Data lokal tidak diubah.`);
+      setResetBusy(false);
+      return;
+    }
+
+    resetEmptyData();
+    const fresh = useFinanceStore.getState();
+    const pushRes = await pushStateToSupabase(integration, {
+      wallets: fresh.wallets,
+      categories: fresh.categories,
+      transactions: [],
+      budgets: [],
+      reminders: [],
+    });
+
+    setResetConfirmOpen(false);
+    setResetBusy(false);
+
+    if (pushRes.ok) {
+      updateIntegration({ lastSyncedAt: new Date().toISOString() });
+      setStatus(
+        'Data lokal & Supabase berhasil direset kosong (Dompet Tunai Rp 0 + kategori default). Akun login & tautan Telegram tetap aman.'
+      );
+    } else {
+      setStatus(
+        `Data lama di Supabase sudah dihapus & lokal sudah kosong, tetapi gagal mengunggah data awal: ${pushRes.message}`
+      );
+    }
+  };
 
   const cutoffOptions = useMemo(
     () =>
@@ -285,18 +332,64 @@ export function ReportsView() {
 
           <button
             type="button"
+            disabled={resetBusy}
             onClick={() => {
+              if (authEmail) {
+                setResetConfirmOpen((v) => !v);
+                return;
+              }
               if (!window.confirm('Reset semua data lokal menjadi kosong? Pastikan sudah Backup JSON terlebih dahulu.')) {
                 return;
               }
-              resetEmptyData();
-              setStatus('Data lokal direset kosong. Jika Supabase Realtime aktif, klik Push atau matikan Auto-Sync agar data cloud tidak tertimpa/tertarik kembali.');
+              handleResetLocalOnly();
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 shadow-2xs hover:bg-rose-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 shadow-2xs hover:bg-rose-50 disabled:opacity-50"
           >
-            <Trash2 size={13} /> Reset Kosong
+            {resetBusy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+            Reset Kosong
           </button>
         </div>
+
+        {resetConfirmOpen && authEmail && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 space-y-2.5 text-xs">
+            <div className="space-y-1 text-rose-800">
+              <p className="font-semibold">Reset data kosong — pilih cakupan reset:</p>
+              <p className="text-[11px] leading-relaxed">
+                Pastikan sudah <strong>Backup JSON</strong> terlebih dahulu. Karena tombol <strong>Push ke Supabase</strong> hanya menambah/update data (tidak menghapus baris lama), pilih <strong>Reset Lokal + Supabase</strong> agar data lama/demo tidak tertarik kembali saat Auto-Sync aktif.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => void handleResetLocalAndCloud()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-rose-600 px-3 text-xs font-medium text-white shadow-2xs hover:bg-rose-700 disabled:opacity-50"
+              >
+                {resetBusy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                Reset Lokal + Supabase
+              </button>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={handleResetLocalOnly}
+                className="h-8 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/60 disabled:opacity-50"
+              >
+                Reset Lokal Saja
+              </button>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => setResetConfirmOpen(false)}
+                className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+            </div>
+            <p className="text-[10px] text-rose-700/80">
+              Reset Supabase tidak menghapus akun login maupun tautan bot Telegram.
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

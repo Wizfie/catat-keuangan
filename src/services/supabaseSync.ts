@@ -379,6 +379,40 @@ export async function pushStateToSupabase(
   }
 }
 
+export async function clearRemoteUserData(
+  config: IntegrationConfig
+): Promise<{ ok: boolean; message: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, message: 'URL atau Anon/Publishable Key Supabase belum diisi.' };
+
+  const { data } = await client.auth.getSession();
+  const userId = data.session?.user?.id;
+  if (!userId) {
+    return { ok: false, message: 'Sesi login Supabase tidak ditemukan. Silakan login ulang.' };
+  }
+
+  // Delete children before parents to satisfy FK constraints.
+  // Does not touch auth.users or telegram_links.
+  const orderedTables: SyncTable[] = [
+    'transactions',
+    'budgets',
+    'reminders',
+    'wallets',
+    'categories',
+  ];
+
+  try {
+    for (const table of orderedTables) {
+      const { error } = await client.from(table).delete().eq('user_id', userId);
+      if (error) throw new Error(`[${table}] ${error.message}`);
+    }
+    return { ok: true, message: 'Data keuangan lama di Supabase berhasil dihapus.' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, message: `Gagal menghapus data Supabase: ${msg}` };
+  }
+}
+
 export async function pullStateFromSupabase(
   config: IntegrationConfig
 ): Promise<{ ok: boolean; data?: Partial<SyncBundle>; hasRemoteData?: boolean; message: string }> {
