@@ -36,7 +36,9 @@ interface SubCategoryRow { id: string; name: string; }
 interface WalletRow { id: string; user_id: string; name: string; kind: 'asset' | 'liability'; sub_type: string; balance: number | string; archived: boolean; }
 interface CategoryRow { id: string; name: string; type: 'expense' | 'income'; sub_categories: SubCategoryRow[] | null; }
 interface BudgetRow { id: string; category_id: string; sub_category_id: string | null; month_key: string; limit_amount: number | string; alert_threshold: number | string; notify_telegram: boolean; }
-interface TxRow { id: string; user_id: string; type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number | string; wallet_id: string; to_wallet_id: string | null; category_id: string | null; sub_category_id: string | null; tx_date: string; tx_time: string; note: string; merchant: string | null; source: string; }
+interface SplitGroup { label: string; amount: number; category_id: string | null; sub_category_id: string | null; items_note: string; }
+interface ReceiptMeta { fileName?: string; mimeType?: string; summary?: string; split_groups?: SplitGroup[]; }
+interface TxRow { id: string; user_id: string; type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number | string; wallet_id: string; to_wallet_id: string | null; category_id: string | null; sub_category_id: string | null; tx_date: string; tx_time: string; note: string; merchant: string | null; source: string; receipt_meta?: ReceiptMeta | null; }
 interface ReceiptParsed {
   merchant: string;
   total_amount: number;
@@ -45,7 +47,7 @@ interface ReceiptParsed {
   transaction_type: 'expense' | 'income';
   category_hint?: string;
   payment_method?: string;
-  items?: Array<{ name: string; qty: number; price: number }>;
+  items?: Array<{ name: string; qty: number; price: number; category_hint?: string }>;
   summary_note?: string;
   engineLabel: string;
 }
@@ -64,7 +66,7 @@ const RECEIPT_SCHEMA = {
     transaction_type: { type: 'string', enum: ['expense', 'income'] },
     category_hint: { type: 'string' },
     payment_method: { type: 'string' },
-    items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, price: { type: 'integer' } }, required: ['name', 'qty', 'price'] } },
+    items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, price: { type: 'integer' }, category_hint: { type: 'string' } }, required: ['name', 'qty', 'price'] } },
     summary_note: { type: 'string' },
   },
   required: ['merchant', 'total_amount', 'transaction_type', 'summary_note'],
@@ -503,7 +505,7 @@ async function extractWithGemini(base64: string, mimeType: string, categoryNames
       model: 'gemini-4-hydrogen',
       input: [
         { type: 'image', data: base64, mime_type: mimeType },
-        { type: 'text', text: `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.` },
+        { type: 'text', text: `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Setiap item sertakan: name, qty, price (harga TOTAL baris dalam Rupiah bulat, bukan harga satuan), dan category_hint (pilih yang paling sesuai dari kategori tersedia). Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.` },
       ],
       response_format: { type: 'text', mime_type: 'application/json', schema: RECEIPT_SCHEMA },
     }),
@@ -559,21 +561,244 @@ async function computeBudgetAlertsText(userId: string, monthKey: string, budgets
   return lines.join('\n');
 }
 
-function buildTxKeyboard(tx: Pick<TxRow, 'id' | 'type'>): InlineMarkup {
+function buildAutoSplitGroups(
+  parsed: ReceiptParsed,
+  txType: 'expense' | 'income',
+  totalAmount: number,
+  categories: CategoryRow[]
+): SplitGroup[] {
+  const rawItems = Array.isArray(parsed.items)
+    ? parsed.items.filter((i) => i && String(i.name ?? '').trim() && Number(i.price) > 0)
+    : [];
+  if (rawItems.length < 2 || totalAmount <= 0) return [];
+
+  // Decide whether item.price represents line total or unit price
+  const sumAsTotal = rawItems.reduce((s, i) => s + Math.max(0, Number(i.price) || 0), 0);
+  const sumAsUnit = rawItems.reduce(
+    (s, i) => s + Math.max(0, Number(i.price) || 0) * Math.max(1, Number(i.qty) || 1),
+    0
+  );
+  const useQtyMultiply =
+    sumAsUnit > 0 &&
+    Math.abs(sumAsUnit - totalAmount) < Math.abs(sumAsTotal - totalAmount);
+
+  const buckets = new Map<
+    string,
+    { label: string; rawSum: number; category_id: string | null; sub_category_id: string | null; names: string[] }
+  >();
+
+  for (const item of rawItems) {
+    const qty = Math.max(1, Number(item.qty) || 1);
+    const lineAmt = Math.max(1, Math.round((Number(item.price) || 0) * (useQtyMultiply ? qty : 1)));
+    const hint = `${item.category_hint ?? ''} ${item.name}`.trim();
+    const { category, subCategory } = matchCategoryAndSub(hint, txType, categories);
+    const key = `${category?.id ?? 'none'}::${subCategory?.id ?? 'none'}`;
+    const label = category
+      ? `${category.name}${subCategory ? ` / ${subCategory.name}` : ''}`
+      : 'Lainnya';
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.rawSum += lineAmt;
+      existing.names.push(String(item.name).trim());
+    } else {
+      buckets.set(key, {
+        label,
+        rawSum: lineAmt,
+        category_id: category?.id ?? null,
+        sub_category_id: subCategory?.id ?? null,
+        names: [String(item.name).trim()],
+      });
+    }
+  }
+
+  if (buckets.size < 2 || totalAmount < buckets.size) return [];
+
+  const entries = Array.from(buckets.values()).sort((a, b) => b.rawSum - a.rawSum);
+  const rawTotal = entries.reduce((s, e) => s + e.rawSum, 0);
+  if (rawTotal <= 0) return [];
+
+  // Scale proportionally so groups sum strictly to totalAmount (handles tax/discount/rounding)
+  const scaled = entries.map((e) => Math.max(1, Math.round((e.rawSum / rawTotal) * totalAmount)));
+  const diff = totalAmount - scaled.reduce((s, v) => s + v, 0);
+  scaled[0] = Math.max(1, scaled[0] + diff);
+
+  return entries.map((e, idx) => ({
+    label: e.label,
+    amount: scaled[idx],
+    category_id: e.category_id,
+    sub_category_id: e.sub_category_id,
+    items_note: e.names.slice(0, 4).join(', ').slice(0, 90),
+  }));
+}
+
+function parseManualSplitLines(
+  rawText: string,
+  totalAmount: number,
+  txType: 'expense' | 'income',
+  categories: CategoryRow[]
+): { ok: true; groups: SplitGroup[] } | { ok: false; error: string } {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^(?:[-•*]\s+|\d+[.)]\s+)/, '').trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    return { ok: false, error: 'Masukkan minimal 2 baris (1 baris per bagian). Contoh:\n<code>150k belanja dapur\nobat flu</code>' };
+  }
+  if (lines.length > 10) {
+    return { ok: false, error: 'Maksimal 10 bagian split per transaksi.' };
+  }
+
+  const parsedLines = lines.map((line) => {
+    const { total, cleaned } = extractAmountsAndCleanText(line);
+    const note = cleaned.replace(/^[-:,;\s]+|[-:,;\s]+$/g, '').trim();
+    return { raw: line, amount: total, note };
+  });
+
+  const missingIndexes = parsedLines
+    .map((l, idx) => (l.amount <= 0 ? idx : -1))
+    .filter((idx) => idx >= 0);
+
+  if (missingIndexes.length > 1) {
+    return { ok: false, error: 'Hanya 1 baris (biasanya baris terakhir) yang boleh tanpa nominal untuk mengambil sisa otomatis.' };
+  }
+
+  const explicitSum = parsedLines.reduce((s, l) => s + (l.amount > 0 ? l.amount : 0), 0);
+  if (missingIndexes.length === 1) {
+    const rem = totalAmount - explicitSum;
+    if (rem <= 0) {
+      return { ok: false, error: `Total nominal yang diketik (${formatIDR(explicitSum)}) harus lebih kecil dari ${formatIDR(totalAmount)} agar sisa baris terakhir positif.` };
+    }
+    parsedLines[missingIndexes[0]].amount = rem;
+  } else if (explicitSum !== totalAmount) {
+    const delta = totalAmount - explicitSum;
+    const hint = delta > 0
+      ? `kurang <b>${formatIDR(delta)}</b>`
+      : `lebih <b>${formatIDR(Math.abs(delta))}</b>`;
+    return { ok: false, error: `Total pecahan (${formatIDR(explicitSum)}) tidak sama dengan ${formatIDR(totalAmount)} — ${hint}. <i>(Tip: kosongkan nominal baris terakhir agar dihitung otomatis.)</i>` };
+  }
+
+  const groups: SplitGroup[] = parsedLines.map((l) => {
+    const { category, subCategory } = matchCategoryAndSub(l.note || l.raw, txType, categories);
+    const label = category
+      ? `${category.name}${subCategory ? ` / ${subCategory.name}` : ''}`
+      : 'Lainnya';
+    const itemsNote = capitalize(l.note || subCategory?.name || category?.name || 'Split transaksi').slice(0, 100);
+    return {
+      label,
+      amount: Math.round(l.amount),
+      category_id: category?.id ?? null,
+      sub_category_id: subCategory?.id ?? null,
+      items_note: itemsNote,
+    };
+  });
+
+  return { ok: true, groups };
+}
+
+async function executeSplitTransaction(
+  originalTx: TxRow,
+  groups: SplitGroup[],
+  userId: string,
+  walletList: WalletRow[],
+  catList: CategoryRow[],
+  budgetList: BudgetRow[],
+  nowIso: string
+): Promise<string> {
+  const originalAmount = Math.round(Number(originalTx.amount) || 0);
+  const sum = groups.reduce((s, g) => s + Math.round(Number(g.amount) || 0), 0);
+  if (groups.length < 2 || sum !== originalAmount) {
+    throw new Error(`Total split (${formatIDR(sum)}) tidak cocok dengan nominal transaksi (${formatIDR(originalAmount)}).`);
+  }
+
+  const prefix = originalTx.merchant ? `${originalTx.merchant} — ` : '';
+  const insertedIds: string[] = [];
+  const rowsToInsert = groups.map((g, i) => {
+    const newId = `${genTxId()}s${i}`;
+    insertedIds.push(newId);
+    return {
+      id: newId,
+      user_id: userId,
+      type: originalTx.type,
+      amount: Math.round(Number(g.amount)),
+      wallet_id: originalTx.wallet_id,
+      to_wallet_id: originalTx.to_wallet_id ?? null,
+      category_id: g.category_id,
+      sub_category_id: g.sub_category_id,
+      tx_date: originalTx.tx_date,
+      tx_time: originalTx.tx_time,
+      note: `${prefix}${g.items_note}`.slice(0, 120),
+      merchant: originalTx.merchant ?? null,
+      source: originalTx.source,
+      updated_at: nowIso,
+    };
+  });
+
+  // Insert all split rows FIRST so a failure never loses the original transaction
+  const { error: insErr } = await supabase.from('transactions').insert(rowsToInsert);
+  if (insErr) throw new Error(insErr.message);
+
+  const { error: delErr } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('id', originalTx.id)
+    .eq('user_id', userId);
+  if (delErr) {
+    // Best-effort rollback of newly inserted rows
+    await supabase.from('transactions').delete().in('id', insertedIds).eq('user_id', userId);
+    throw new Error(delErr.message);
+  }
+
+  const walletName = walletList.find((w) => w.id === originalTx.wallet_id)?.name ?? '-';
+  const lines = rowsToInsert.map((r) => {
+    const cat = r.category_id ? catList.find((c) => c.id === r.category_id) : undefined;
+    const sub = r.sub_category_id ? (cat?.sub_categories ?? []).find((s) => s.id === r.sub_category_id) : undefined;
+    const catLabel = cat ? `${escHtml(cat.name)}${sub ? ` / ${escHtml(sub.name)}` : ''}` : '-';
+    return `• <b>${formatIDR(Number(r.amount))}</b> — ${escHtml(r.note)} <i>(${catLabel})</i>`;
+  });
+
+  let alertBlock = '';
+  if (originalTx.type === 'expense') {
+    const seen = new Set<string>();
+    const alerts: string[] = [];
+    for (const r of rowsToInsert) {
+      const k = `${r.category_id ?? ''}::${r.sub_category_id ?? ''}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const a = await computeBudgetAlertsText(userId, originalTx.tx_date.slice(0, 7), budgetList, catList, r.category_id, r.sub_category_id);
+      if (a) alerts.push(a);
+    }
+    alertBlock = alerts.join('');
+  }
+
+  return (
+    `✂️ <b>Transaksi Dipecah jadi ${rowsToInsert.length} Bagian</b>\n` +
+    `Total tetap: <b>${formatIDR(originalAmount)}</b> · Dompet: ${escHtml(walletName)} <i>(saldo tidak berubah)</i>\n\n` +
+    lines.join('\n') +
+    (alertBlock ? `\n${alertBlock}` : '')
+  );
+}
+
+function buildTxKeyboard(tx: Pick<TxRow, 'id' | 'type' | 'receipt_meta'>): InlineMarkup {
   const row1: InlineButton[] = [];
   const row2: InlineButton[] = [];
+  const row3: InlineButton[] = [];
   const u = safeCallback(`u:${tx.id}`); if (u) row1.push({ text: '↩️ Batal', callback_data: u });
   const mn = safeCallback(`mn:${tx.id}`);
   if (tx.type === 'expense' || tx.type === 'income') {
     const mw = safeCallback(`mw:${tx.id}`); if (mw) row1.push({ text: '💳 Dompet', callback_data: mw });
     const mc = safeCallback(`mc:${tx.id}`); if (mc) row2.push({ text: '🏷️ Kategori', callback_data: mc });
     if (mn) row2.push({ text: '✏️ Catatan', callback_data: mn });
+    const autoCount = Array.isArray(tx.receipt_meta?.split_groups) ? tx.receipt_meta!.split_groups!.length : 0;
+    const sp = safeCallback(`sp:${tx.id}`);
+    if (sp) row3.push({ text: autoCount >= 2 ? `✂️ Split (${autoCount})` : '✂️ Split', callback_data: sp });
   } else if (mn) {
     row1.push({ text: '✏️ Catatan', callback_data: mn });
   }
   const rows: InlineButton[][] = [];
   if (row1.length) rows.push(row1);
   if (row2.length) rows.push(row2);
+  if (row3.length) rows.push(row3);
   return { inline_keyboard: rows };
 }
 function buildTwoColKeyboard(items: InlineButton[], backData: string): InlineMarkup {
@@ -624,7 +849,8 @@ const HELP_TEXT =
   `/saldo — saldo semua dompet\n` +
   `/networth — aset, liabilitas & Net Worth\n` +
   `/batal — hapus transaksi terakhir\n\n` +
-  `<b>Scan Screenshot:</b> Kirim langsung gambar / screenshot bukti bayar (PNG/JPG). Mendukung <code>OCR_SPACE_API_KEY</code> (non-AI) atau <code>GEMINI_API_KEY</code>.`;
+  `<b>Scan Screenshot:</b> Kirim langsung gambar / screenshot bukti bayar (PNG/JPG). Mendukung <code>OCR_SPACE_API_KEY</code> (non-AI) atau <code>GEMINI_API_KEY</code>.\n` +
+  `<b>Struk Campur:</b> Tekan tombol <code>✂️ Split</code> di bawah kartu transaksi — otomatis dikelompokkan bila pakai Gemini AI, atau input manual per baris bila pakai OCR non-AI / ketik biasa.`;
 
 async function undoTransaction(tx: TxRow, userId: string, wallets: WalletRow[], nowIso: string): Promise<string> {
   const { error: delErr } = await supabase.from('transactions').delete().eq('id', tx.id).eq('user_id', userId);
@@ -790,9 +1016,89 @@ Deno.serve(async (req) => {
         if (!nextCat) { await answerCallback(callbackId, 'Kategori tidak ditemukan.', true); return new Response('ok'); }
         await supabase.from('transactions').update({ category_id: nextCat.id, sub_category_id: null, updated_at: nowIso }).eq('id', tx.id).eq('user_id', userId);
         const updatedTx: TxRow = { ...tx, category_id: nextCat.id, sub_category_id: null };
-        const alertText = updatedTx.type === 'expense' ? await computeBudgetAlertsText(userId, updatedTx.tx_date.slice(0, 7), budgetList, catList, nextCat.id, null) : '';
-        await answerCallback(callbackId, `Kategori → ${nextCat.name}`);
-        await editTelegram(chatId, messageId, formatTxCard(updatedTx, walletList, catList, alertText, `Kategori → ${escHtml(nextCat.name)}`), buildTxKeyboard(updatedTx));
+        const subs = Array.isArray(nextCat.sub_categories) ? nextCat.sub_categories : [];
+        if (subs.length > 0) {
+          const items: InlineButton[] = [];
+          for (const s of subs) {
+            const cb = safeCallback(`ss:${tx.id}:${s.id}`);
+            if (cb) items.push({ text: shortLabel(s.name, 14), callback_data: cb });
+          }
+          const noneCb = safeCallback(`ss:${tx.id}:-`);
+          if (noneCb) items.push({ text: 'Tanpa sub', callback_data: noneCb });
+          await answerCallback(callbackId, `Kategori → ${nextCat.name}`);
+          await editTelegram(
+            chatId,
+            messageId,
+            `🏷️ <b>Pilih sub-kategori</b> untuk <b>${escHtml(nextCat.name)}</b>\n<i>${escHtml(tx.note)} — ${formatIDR(Number(tx.amount))}</i>:`,
+            buildTwoColKeyboard(items, safeCallback(`bk:${tx.id}`) ?? `u:${tx.id}`)
+          );
+        } else {
+          const alertText = updatedTx.type === 'expense' ? await computeBudgetAlertsText(userId, updatedTx.tx_date.slice(0, 7), budgetList, catList, nextCat.id, null) : '';
+          await answerCallback(callbackId, `Kategori → ${nextCat.name}`);
+          await editTelegram(chatId, messageId, formatTxCard(updatedTx, walletList, catList, alertText, `Kategori → ${escHtml(nextCat.name)}`), buildTxKeyboard(updatedTx));
+        }
+      } else if (action === 'ss' && targetId) {
+        const curCat = catList.find((c) => c.id === tx.category_id);
+        let nextSubId: string | null = null;
+        let subLabel = '';
+        if (targetId !== '-') {
+          const foundSub = (curCat?.sub_categories ?? []).find((s) => s.id === targetId);
+          if (!foundSub) { await answerCallback(callbackId, 'Sub-kategori tidak ditemukan.', true); return new Response('ok'); }
+          nextSubId = foundSub.id;
+          subLabel = foundSub.name;
+        }
+        await supabase.from('transactions').update({ sub_category_id: nextSubId, updated_at: nowIso }).eq('id', tx.id).eq('user_id', userId);
+        const updatedTx: TxRow = { ...tx, sub_category_id: nextSubId };
+        const alertText = updatedTx.type === 'expense' ? await computeBudgetAlertsText(userId, updatedTx.tx_date.slice(0, 7), budgetList, catList, updatedTx.category_id, nextSubId) : '';
+        const heading = subLabel
+          ? `Kategori → ${escHtml(curCat?.name ?? '')} / ${escHtml(subLabel)}`
+          : `Kategori → ${escHtml(curCat?.name ?? '-')}`;
+        await answerCallback(callbackId, subLabel ? `Sub → ${subLabel}` : 'Tanpa sub-kategori');
+        await editTelegram(chatId, messageId, formatTxCard(updatedTx, walletList, catList, alertText, heading), buildTxKeyboard(updatedTx));
+      } else if (action === 'sp') {
+        const autoGroups = Array.isArray(tx.receipt_meta?.split_groups) ? tx.receipt_meta!.split_groups! : [];
+        if (autoGroups.length >= 2) {
+          const preview = autoGroups
+            .map((g) => `• <b>${formatIDR(g.amount)}</b> — ${escHtml(g.label)}\n  <i>${escHtml(g.items_note)}</i>`)
+            .join('\n');
+          const rows: InlineButton[][] = [];
+          const sa = safeCallback(`sa:${tx.id}`); if (sa) rows.push([{ text: `✂️ Pecah jadi ${autoGroups.length} Transaksi`, callback_data: sa }]);
+          const sm = safeCallback(`sm:${tx.id}`); if (sm) rows.push([{ text: '✏️ Split Manual (Custom)', callback_data: sm }]);
+          rows.push([{ text: '← Kembali', callback_data: safeCallback(`bk:${tx.id}`) ?? `u:${tx.id}` }]);
+          await answerCallback(callbackId);
+          await editTelegram(
+            chatId,
+            messageId,
+            `✂️ <b>Auto-Split Terdeteksi (${autoGroups.length} Kategori)</b>\nTotal struk: <b>${formatIDR(Number(tx.amount))}</b>\n\n${preview}`,
+            { inline_keyboard: rows }
+          );
+        } else {
+          await answerCallback(callbackId, 'Balas pesan dengan rincian split');
+          await sendTelegram(
+            chatId,
+            `✂️ <b>Split Transaksi Manual</b> — Total: <b>${formatIDR(Number(tx.amount))}</b>\n` +
+              `Saat ini: <i>${escHtml(tx.merchant || tx.note)}</i>\n\n` +
+              `Balas pesan ini (1 baris per bagian). <i>Baris terakhir boleh tanpa nominal agar mengambil sisa otomatis.</i>\n` +
+              `Contoh:\n<code>150k belanja dapur\nobat flu</code>\n<code>[#split:${tx.id}]</code>`,
+            { force_reply: true, selective: true, input_field_placeholder: '150k makanan (Enter) obat' }
+          );
+        }
+      } else if (action === 'sa') {
+        const autoGroups = Array.isArray(tx.receipt_meta?.split_groups) ? tx.receipt_meta!.split_groups! : [];
+        if (autoGroups.length < 2) { await answerCallback(callbackId, 'Tidak ada grup auto-split.', true); return new Response('ok'); }
+        const summaryMsg = await executeSplitTransaction(tx, autoGroups, userId, walletList, catList, budgetList, nowIso);
+        await answerCallback(callbackId, `Dipecah jadi ${autoGroups.length} transaksi!`);
+        await editTelegram(chatId, messageId, summaryMsg);
+      } else if (action === 'sm') {
+        await answerCallback(callbackId, 'Balas pesan dengan rincian split');
+        await sendTelegram(
+          chatId,
+          `✂️ <b>Split Transaksi Manual</b> — Total: <b>${formatIDR(Number(tx.amount))}</b>\n` +
+            `Saat ini: <i>${escHtml(tx.merchant || tx.note)}</i>\n\n` +
+            `Balas pesan ini (1 baris per bagian). <i>Baris terakhir boleh tanpa nominal agar mengambil sisa otomatis.</i>\n` +
+            `Contoh:\n<code>150k belanja dapur\nobat flu</code>\n<code>[#split:${tx.id}]</code>`,
+          { force_reply: true, selective: true, input_field_placeholder: '150k makanan (Enter) obat' }
+        );
       } else if (action === 'mn') {
         await answerCallback(callbackId, 'Balas pesan untuk ubah catatan');
         await sendTelegram(
@@ -856,8 +1162,49 @@ Deno.serve(async (req) => {
   const walletList = (wallets ?? []) as WalletRow[]; const catList = (categories ?? []) as CategoryRow[]; const budgetList = (budgets ?? []) as BudgetRow[];
   const wibNow = getWibNow(); const today = wibNow.toISOString().slice(0, 10); const monthKey = today.slice(0, 7); const nowTime = wibNow.toISOString().slice(11, 16);
 
-  // Reply handler for [✏️ Catatan] ForceReply prompt
+  // Reply handler for [✂️ Split] ForceReply prompt
   const replyText: string = String(msg.reply_to_message?.text ?? '');
+  const splitMatch = replyText.match(/\[#split:(tx_[a-z0-9_]+)\]/i);
+  if (splitMatch && text && !text.startsWith('/')) {
+    const targetTxId = splitMatch[1];
+    const { data: existingRow } = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('id', targetTxId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!existingRow) {
+      await sendTelegram(chatId, 'ℹ️ Transaksi sudah dihapus atau tidak ditemukan.');
+      return new Response('ok');
+    }
+
+    const existingTx = existingRow as TxRow;
+    if (existingTx.type !== 'expense' && existingTx.type !== 'income') {
+      await sendTelegram(chatId, 'ℹ️ Split hanya tersedia untuk transaksi pengeluaran / pemasukan.');
+      return new Response('ok');
+    }
+
+    const splitParsed = parseManualSplitLines(text, Math.round(Number(existingTx.amount) || 0), existingTx.type, catList);
+    if (!splitParsed.ok) {
+      await sendTelegram(
+        chatId,
+        `❌ ${splitParsed.error}\n\nBalas lagi pesan ini untuk mencoba ulang:\n<code>[#split:${existingTx.id}]</code>`,
+        { force_reply: true, selective: true, input_field_placeholder: '150k makanan (Enter) obat' }
+      );
+      return new Response('ok');
+    }
+
+    try {
+      const summaryMsg = await executeSplitTransaction(existingTx, splitParsed.groups, userId, walletList, catList, budgetList, nowIso);
+      await sendTelegram(chatId, summaryMsg);
+    } catch (err) {
+      await sendTelegram(chatId, `❌ Gagal split transaksi: ${escHtml(err instanceof Error ? err.message : String(err))}`);
+    }
+    return new Response('ok');
+  }
+
+  // Reply handler for [✏️ Catatan] ForceReply prompt
   const editNoteMatch = replyText.match(/\[#(tx_[a-z0-9_]+)\]/i);
   if (editNoteMatch && text && !text.startsWith('/')) {
     const targetTxId = editNoteMatch[1];
@@ -933,10 +1280,17 @@ Deno.serve(async (req) => {
       const txId = genTxId();
       const txDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : today;
       const txTime = /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time! : nowTime;
+      const autoSplitGroups = buildAutoSplitGroups(parsed, txType, amount, catList);
+      const receiptMeta: ReceiptMeta = {
+        fileName,
+        mimeType,
+        summary: parsed.engineLabel,
+        ...(autoSplitGroups.length >= 2 ? { split_groups: autoSplitGroups } : {}),
+      };
       const { error: txErr } = await supabase.from('transactions').insert({
         id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null,
         tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, items: parsed.items ?? [],
-        source: 'receipt', receipt_meta: { fileName, mimeType, summary: parsed.engineLabel }, updated_at: nowIso,
+        source: 'receipt', receipt_meta: receiptMeta, updated_at: nowIso,
       });
       if (txErr) throw new Error(txErr.message);
       const updates = computeWalletDeltas(walletList, { type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null }, 1);
@@ -944,8 +1298,11 @@ Deno.serve(async (req) => {
       const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
       const alertText = txType === 'expense' ? await computeBudgetAlertsText(userId, txDate.slice(0, 7), budgetList, catList, matchedCat?.id, matchedSub?.id) : '';
       const itemsLines = Array.isArray(parsed.items) && parsed.items.length ? `\n\n🧾 <b>Rincian Item:</b>\n${parsed.items.slice(0, 10).map((i) => `• ${i.qty}× ${escHtml(i.name)} — ${formatIDR(i.price)}`).join('\n')}` : '';
-      const txObj: TxRow = { id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null, tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, source: 'receipt' };
-      await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, `Screenshot Dicatat (${parsed.engineLabel})`) + itemsLines, buildTxKeyboard(txObj));
+      const splitHint = autoSplitGroups.length >= 2
+        ? `\n\n✂️ <i>Terdeteksi ${autoSplitGroups.length} kategori berbeda. Tekan <b>Split (${autoSplitGroups.length})</b> untuk memecah otomatis.</i>`
+        : '';
+      const txObj: TxRow = { id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null, tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, source: 'receipt', receipt_meta: receiptMeta };
+      await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, `Screenshot Dicatat (${parsed.engineLabel})`) + itemsLines + splitHint, buildTxKeyboard(txObj));
     } catch (err) {
       await sendTelegram(chatId, `❌ Gagal membaca screenshot: ${escHtml(err instanceof Error ? err.message : String(err))}`);
     }
