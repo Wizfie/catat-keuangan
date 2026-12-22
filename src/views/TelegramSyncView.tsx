@@ -53,6 +53,10 @@ export function TelegramSyncView() {
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [widgetToken, setWidgetToken] = useState('');
   const [copiedWidget, setCopiedWidget] = useState(false);
+  const hasEnvSupabase = Boolean(
+    (import.meta.env.VITE_SUPABASE_URL ?? '').trim() &&
+      (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim()
+  );
 
   const handleCopyIosWidget = async () => {
     const appOrigin =
@@ -209,21 +213,27 @@ const CONFIG = {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              value={integration.supabaseUrl}
-              onChange={(e) => updateIntegration({ supabaseUrl: e.target.value })}
-              placeholder="Supabase URL (https://xxx.supabase.co)"
-              className={inputCls}
-            />
-            <input
-              type="password"
-              value={integration.supabaseAnonKey}
-              onChange={(e) => updateIntegration({ supabaseAnonKey: e.target.value })}
-              placeholder="Supabase Publishable / Anon Key"
-              className={inputCls}
-            />
-          </div>
+          {hasEnvSupabase ? (
+            <p className="text-[11px] text-emerald-700">
+              Koneksi Supabase sudah dikonfigurasi otomatis via environment build.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                value={integration.supabaseUrl}
+                onChange={(e) => updateIntegration({ supabaseUrl: e.target.value })}
+                placeholder="Supabase URL (https://xxx.supabase.co)"
+                className={inputCls}
+              />
+              <input
+                type="password"
+                value={integration.supabaseAnonKey}
+                onChange={(e) => updateIntegration({ supabaseAnonKey: e.target.value })}
+                placeholder="Supabase Publishable / Anon Key"
+                className={inputCls}
+              />
+            </div>
+          )}
 
           {/* Supabase Auth Box (required for strict RLS + Realtime) */}
           <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2">

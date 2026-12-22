@@ -287,6 +287,10 @@ export async function signUpSupabase(
   const { data, error } = await client.auth.signUp({
     email: email.trim(),
     password,
+    options:
+      typeof window !== 'undefined'
+        ? { emailRedirectTo: window.location.origin }
+        : undefined,
   });
   if (error) {
     return { ok: false, message: error.message };
