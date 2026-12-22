@@ -12,8 +12,23 @@ import type {
   Wallet,
 } from '../types/finance';
 import { computeBudgetStatuses } from '../utils/financeCalc';
-import { formatIDR, generateId, getCurrentMonthKey } from '../utils/format';
-import { sendTelegramDirectMessage, triggerBrowserNotification } from '../services/supabaseSync';
+import {
+  clampCutoffDay,
+  formatIDR,
+  generateId,
+  getCurrentMonthKey,
+  getCurrentPeriodMonthKey,
+  getPeriodMonthKey,
+} from '../utils/format';
+import {
+  deleteRemoteEntity,
+  sendTelegramDirectMessage,
+  triggerBrowserNotification,
+  upsertRemoteEntity,
+  type RealtimeConnectionStatus,
+  type SyncEntityMap,
+  type SyncTable,
+} from '../services/supabaseSync';
 
 function applyTransactionToWallets(wallets: Wallet[], tx: Transaction, direction: 1 | -1): Wallet[] {
   const delta = tx.amount * direction;
@@ -67,6 +82,7 @@ interface FinanceStore {
   // UI state
   activeTab: NavTab;
   selectedMonth: string;
+  monthCutoffDay: number;
   theme: 'light' | 'dark';
   isMobileLayout: boolean;
   selectedTransactionId: string | null;
@@ -74,6 +90,7 @@ interface FinanceStore {
 
   setActiveTab: (tab: NavTab) => void;
   setSelectedMonth: (month: string) => void;
+  setMonthCutoffDay: (day: number) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   toggleTheme: () => void;
   setIsMobileLayout: (mobile: boolean) => void;
@@ -116,6 +133,15 @@ interface FinanceStore {
   markAllAlertsRead: () => void;
   dismissAlert: (id: string) => void;
 
+  // Runtime Supabase Realtime state (not persisted)
+  realtimeStatus: RealtimeConnectionStatus;
+  realtimeMessage: string | null;
+  authEmail: string | null;
+  setRealtimeState: (status: RealtimeConnectionStatus, message?: string | null) => void;
+  setAuthEmail: (email: string | null) => void;
+  applyRemoteUpsert: <T extends SyncTable>(table: T, record: SyncEntityMap[T]) => void;
+  applyRemoteDelete: (table: SyncTable, id: string) => void;
+
   // Integration & Data management
   updateIntegration: (patch: Partial<IntegrationConfig>) => void;
   replaceAllData: (data: {
@@ -131,9 +157,14 @@ interface FinanceStore {
 
 const seed = createDemoSeedData();
 
+const envSupabaseUrl =
+  typeof import.meta !== 'undefined' ? (import.meta.env?.VITE_SUPABASE_URL as string | undefined) ?? '' : '';
+const envSupabaseAnon =
+  typeof import.meta !== 'undefined' ? (import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '' : '';
+
 const DEFAULT_INTEGRATION: IntegrationConfig = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: envSupabaseUrl,
+  supabaseAnonKey: envSupabaseAnon,
   supabaseUserId: '',
   syncEnabled: false,
   telegramBotToken: '',
@@ -143,6 +174,23 @@ const DEFAULT_INTEGRATION: IntegrationConfig = {
   telegramDailyReminder: true,
   geminiApiKey: '',
 };
+
+function canAutoSync(state: FinanceStore): boolean {
+  return Boolean(
+    state.integration.syncEnabled &&
+      state.integration.supabaseUrl.trim() &&
+      state.integration.supabaseAnonKey.trim() &&
+      state.authEmail
+  );
+}
+
+function upsertById<T extends { id: string }>(list: T[], item: T, prepend = false): T[] {
+  const exists = list.some((x) => x.id === item.id);
+  if (exists) {
+    return list.map((x) => (x.id === item.id ? item : x));
+  }
+  return prepend ? [item, ...list] : [...list, item];
+}
 
 export const useFinanceStore = create<FinanceStore>()(
   persist(
@@ -173,9 +221,13 @@ export const useFinanceStore = create<FinanceStore>()(
         },
       ],
       integration: DEFAULT_INTEGRATION,
+      realtimeStatus: 'idle',
+      realtimeMessage: null,
+      authEmail: null,
 
       activeTab: 'dashboard',
       selectedMonth: getCurrentMonthKey(),
+      monthCutoffDay: 1,
       theme: 'light',
       isMobileLayout: false,
       selectedTransactionId: null,
@@ -183,6 +235,13 @@ export const useFinanceStore = create<FinanceStore>()(
 
       setActiveTab: (activeTab) => set({ activeTab }),
       setSelectedMonth: (selectedMonth) => set({ selectedMonth }),
+      setMonthCutoffDay: (day) => {
+        const clamped = clampCutoffDay(day);
+        set({
+          monthCutoffDay: clamped,
+          selectedMonth: getCurrentPeriodMonthKey(new Date(), clamped),
+        });
+      },
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
       setIsMobileLayout: (isMobileLayout) => set({ isMobileLayout }),
@@ -205,18 +264,20 @@ export const useFinanceStore = create<FinanceStore>()(
 
         // Check budget thresholds for expense transactions
         if (tx.type === 'expense') {
-          const txMonth = tx.date.slice(0, 7);
+          const txMonth = getPeriodMonthKey(tx.date, state.monthCutoffDay);
           const beforeStatuses = computeBudgetStatuses(
             state.budgets,
             state.transactions,
             state.categories,
-            txMonth
+            txMonth,
+            state.monthCutoffDay
           );
           const afterStatuses = computeBudgetStatuses(
             state.budgets,
             nextTransactions,
             state.categories,
-            txMonth
+            txMonth,
+            state.monthCutoffDay
           );
 
           for (const after of afterStatuses) {
@@ -275,6 +336,23 @@ export const useFinanceStore = create<FinanceStore>()(
           alerts: [...triggeredAlerts, ...state.alerts].slice(0, 30),
         });
 
+        const cur = get();
+        if (canAutoSync(cur)) {
+          const affectedWalletIds = new Set([tx.walletId, tx.toWalletId].filter(Boolean) as string[]);
+          const affectedWallets = nextWallets.filter((w) => affectedWalletIds.has(w.id));
+          void (async () => {
+            for (const w of affectedWallets) {
+              await upsertRemoteEntity(cur.integration, 'wallets', w);
+            }
+            const res = await upsertRemoteEntity(cur.integration, 'transactions', tx);
+            if (!res.ok) {
+              set({ realtimeStatus: 'error', realtimeMessage: res.message ?? 'Gagal auto-sync transaksi.' });
+            } else {
+              set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+            }
+          })();
+        }
+
         return { tx, triggeredAlerts };
       },
 
@@ -297,6 +375,25 @@ export const useFinanceStore = create<FinanceStore>()(
           wallets: nextWallets,
           transactions: state.transactions.map((t) => (t.id === id ? updated : t)),
         });
+
+        const cur = get();
+        if (canAutoSync(cur)) {
+          const affectedWalletIds = new Set(
+            [existing.walletId, existing.toWalletId, updated.walletId, updated.toWalletId].filter(Boolean) as string[]
+          );
+          const affectedWallets = nextWallets.filter((w) => affectedWalletIds.has(w.id));
+          void (async () => {
+            for (const w of affectedWallets) {
+              await upsertRemoteEntity(cur.integration, 'wallets', w);
+            }
+            const res = await upsertRemoteEntity(cur.integration, 'transactions', updated);
+            if (!res.ok) {
+              set({ realtimeStatus: 'error', realtimeMessage: res.message ?? 'Gagal update transaksi.' });
+            } else {
+              set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+            }
+          })();
+        }
       },
 
       deleteTransaction: (id) => {
@@ -310,6 +407,23 @@ export const useFinanceStore = create<FinanceStore>()(
           transactions: state.transactions.filter((t) => t.id !== id),
           selectedTransactionId: state.selectedTransactionId === id ? null : state.selectedTransactionId,
         });
+
+        const cur = get();
+        if (canAutoSync(cur)) {
+          const affectedWalletIds = new Set([existing.walletId, existing.toWalletId].filter(Boolean) as string[]);
+          const affectedWallets = nextWallets.filter((w) => affectedWalletIds.has(w.id));
+          void (async () => {
+            const res = await deleteRemoteEntity(cur.integration, 'transactions', id);
+            for (const w of affectedWallets) {
+              await upsertRemoteEntity(cur.integration, 'wallets', w);
+            }
+            if (!res.ok) {
+              set({ realtimeStatus: 'error', realtimeMessage: res.message ?? 'Gagal hapus transaksi.' });
+            } else {
+              set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+            }
+          })();
+        }
       },
 
       addWallet: (input) => {
@@ -321,34 +435,75 @@ export const useFinanceStore = create<FinanceStore>()(
           updatedAt: now,
         };
         set((s) => ({ wallets: [...s.wallets, wallet] }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'wallets', wallet).then((res) => {
+            if (!res.ok) set({ realtimeStatus: 'error', realtimeMessage: res.message ?? null });
+            else set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+          });
+        }
       },
 
-      updateWallet: (id, patch) =>
+      updateWallet: (id, patch) => {
         set((s) => ({
           wallets: s.wallets.map((w) =>
             w.id === id ? { ...w, ...patch, updatedAt: new Date().toISOString() } : w
           ),
-        })),
+        }));
+        const cur = get();
+        const updated = cur.wallets.find((w) => w.id === id);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'wallets', updated).then((res) => {
+            if (!res.ok) set({ realtimeStatus: 'error', realtimeMessage: res.message ?? null });
+            else set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+          });
+        }
+      },
 
-      deleteWallet: (id) =>
+      deleteWallet: (id) => {
         set((s) => ({
           wallets: s.wallets.filter((w) => w.id !== id),
-        })),
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void deleteRemoteEntity(cur.integration, 'wallets', id).then((res) => {
+            if (!res.ok) set({ realtimeStatus: 'error', realtimeMessage: res.message ?? null });
+            else set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+          });
+        }
+      },
 
-      addCategory: (input) =>
+      addCategory: (input) => {
+        const cat: Category = { ...input, id: generateId('cat') };
         set((s) => ({
-          categories: [...s.categories, { ...input, id: generateId('cat') }],
-        })),
+          categories: [...s.categories, cat],
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'categories', cat);
+        }
+      },
 
-      updateCategory: (id, patch) =>
+      updateCategory: (id, patch) => {
         set((s) => ({
           categories: s.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-        })),
+        }));
+        const cur = get();
+        const updated = cur.categories.find((c) => c.id === id);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'categories', updated);
+        }
+      },
 
-      deleteCategory: (id) =>
+      deleteCategory: (id) => {
         set((s) => ({
           categories: s.categories.filter((c) => c.id !== id),
-        })),
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void deleteRemoteEntity(cur.integration, 'categories', id);
+        }
+      },
 
       addSubCategory: (categoryId, name) => {
         const trimmed = name.trim();
@@ -363,6 +518,11 @@ export const useFinanceStore = create<FinanceStore>()(
               : c
           ),
         }));
+        const cur = get();
+        const updated = cur.categories.find((c) => c.id === categoryId);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'categories', updated);
+        }
       },
 
       renameSubCategory: (categoryId, subCategoryId, name) => {
@@ -380,9 +540,14 @@ export const useFinanceStore = create<FinanceStore>()(
               : c
           ),
         }));
+        const cur = get();
+        const updated = cur.categories.find((c) => c.id === categoryId);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'categories', updated);
+        }
       },
 
-      deleteSubCategory: (categoryId, subCategoryId) =>
+      deleteSubCategory: (categoryId, subCategoryId) => {
         set((s) => ({
           categories: s.categories.map((c) =>
             c.id === categoryId
@@ -392,43 +557,77 @@ export const useFinanceStore = create<FinanceStore>()(
                 }
               : c
           ),
-        })),
+        }));
+        const cur = get();
+        const updated = cur.categories.find((c) => c.id === categoryId);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'categories', updated);
+        }
+      },
 
-      addBudget: (input) =>
+      addBudget: (input) => {
+        const budget: Budget = { ...input, id: generateId('b'), createdAt: new Date().toISOString() };
         set((s) => ({
-          budgets: [
-            ...s.budgets,
-            { ...input, id: generateId('b'), createdAt: new Date().toISOString() },
-          ],
-        })),
+          budgets: [...s.budgets, budget],
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'budgets', budget);
+        }
+      },
 
-      updateBudget: (id, patch) =>
+      updateBudget: (id, patch) => {
         set((s) => ({
           budgets: s.budgets.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-        })),
+        }));
+        const cur = get();
+        const updated = cur.budgets.find((b) => b.id === id);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'budgets', updated);
+        }
+      },
 
-      deleteBudget: (id) =>
+      deleteBudget: (id) => {
         set((s) => ({
           budgets: s.budgets.filter((b) => b.id !== id),
-        })),
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void deleteRemoteEntity(cur.integration, 'budgets', id);
+        }
+      },
 
-      addReminder: (input) =>
+      addReminder: (input) => {
+        const rem: Reminder = { ...input, id: generateId('rem'), createdAt: new Date().toISOString() };
         set((s) => ({
-          reminders: [
-            ...s.reminders,
-            { ...input, id: generateId('rem'), createdAt: new Date().toISOString() },
-          ],
-        })),
+          reminders: [...s.reminders, rem],
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'reminders', rem);
+        }
+      },
 
-      updateReminder: (id, patch) =>
+      updateReminder: (id, patch) => {
         set((s) => ({
           reminders: s.reminders.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-        })),
+        }));
+        const cur = get();
+        const updated = cur.reminders.find((r) => r.id === id);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'reminders', updated);
+        }
+      },
 
-      deleteReminder: (id) =>
+      deleteReminder: (id) => {
         set((s) => ({
           reminders: s.reminders.filter((r) => r.id !== id),
-        })),
+        }));
+        const cur = get();
+        if (canAutoSync(cur)) {
+          void deleteRemoteEntity(cur.integration, 'reminders', id);
+        }
+      },
 
       markReminderDoneThisMonth: (id) => {
         const month = getCurrentMonthKey();
@@ -437,6 +636,11 @@ export const useFinanceStore = create<FinanceStore>()(
             r.id === id ? { ...r, lastCompletedMonth: month } : r
           ),
         }));
+        const cur = get();
+        const updated = cur.reminders.find((r) => r.id === id);
+        if (updated && canAutoSync(cur)) {
+          void upsertRemoteEntity(cur.integration, 'reminders', updated);
+        }
       },
 
       markAllAlertsRead: () =>
@@ -448,6 +652,54 @@ export const useFinanceStore = create<FinanceStore>()(
         set((s) => ({
           alerts: s.alerts.filter((a) => a.id !== id),
         })),
+
+      setRealtimeState: (realtimeStatus, realtimeMessage = null) =>
+        set({ realtimeStatus, realtimeMessage }),
+
+      setAuthEmail: (authEmail) => set({ authEmail }),
+
+      applyRemoteUpsert: (table, record) =>
+        set((s) => {
+          const nextLastSync = new Date().toISOString();
+          const nextIntegration = { ...s.integration, lastSyncedAt: nextLastSync };
+          switch (table) {
+            case 'wallets':
+              return { wallets: upsertById(s.wallets, record as Wallet), integration: nextIntegration };
+            case 'categories':
+              return { categories: upsertById(s.categories, record as Category), integration: nextIntegration };
+            case 'transactions':
+              return {
+                transactions: upsertById(s.transactions, record as Transaction, true),
+                integration: nextIntegration,
+              };
+            case 'budgets':
+              return { budgets: upsertById(s.budgets, record as Budget), integration: nextIntegration };
+            case 'reminders':
+              return { reminders: upsertById(s.reminders, record as Reminder), integration: nextIntegration };
+          }
+        }),
+
+      applyRemoteDelete: (table, id) =>
+        set((s) => {
+          const nextLastSync = new Date().toISOString();
+          const nextIntegration = { ...s.integration, lastSyncedAt: nextLastSync };
+          switch (table) {
+            case 'wallets':
+              return { wallets: s.wallets.filter((x) => x.id !== id), integration: nextIntegration };
+            case 'categories':
+              return { categories: s.categories.filter((x) => x.id !== id), integration: nextIntegration };
+            case 'transactions':
+              return {
+                transactions: s.transactions.filter((x) => x.id !== id),
+                selectedTransactionId: s.selectedTransactionId === id ? null : s.selectedTransactionId,
+                integration: nextIntegration,
+              };
+            case 'budgets':
+              return { budgets: s.budgets.filter((x) => x.id !== id), integration: nextIntegration };
+            case 'reminders':
+              return { reminders: s.reminders.filter((x) => x.id !== id), integration: nextIntegration };
+          }
+        }),
 
       updateIntegration: (patch) =>
         set((s) => ({
@@ -511,7 +763,44 @@ export const useFinanceStore = create<FinanceStore>()(
         alerts: state.alerts,
         integration: state.integration,
         theme: state.theme,
+        activeTab: state.activeTab,
+        selectedMonth: state.selectedMonth,
+        monthCutoffDay: state.monthCutoffDay,
       }),
+      merge: (persisted, current) => {
+        const p = (persisted as Partial<FinanceStore>) ?? {};
+        const validTabs: NavTab[] = [
+          'dashboard',
+          'transactions',
+          'wallets',
+          'budgets',
+          'analytics',
+          'categories',
+          'reminders',
+          'reports',
+          'telegram',
+          'thermal',
+        ];
+        const mergedIntegration = {
+          ...current.integration,
+          ...(p.integration ?? {}),
+          supabaseUrl: p.integration?.supabaseUrl || envSupabaseUrl,
+          supabaseAnonKey: p.integration?.supabaseAnonKey || envSupabaseAnon,
+        };
+        const mergedCutoff =
+          typeof p.monthCutoffDay === 'number' ? clampCutoffDay(p.monthCutoffDay) : current.monthCutoffDay;
+        return {
+          ...current,
+          ...p,
+          monthCutoffDay: mergedCutoff,
+          activeTab: p.activeTab && validTabs.includes(p.activeTab) ? p.activeTab : current.activeTab,
+          selectedMonth:
+            typeof p.selectedMonth === 'string' && /^\d{4}-\d{2}$/.test(p.selectedMonth)
+              ? p.selectedMonth
+              : getCurrentPeriodMonthKey(new Date(), mergedCutoff),
+          integration: mergedIntegration,
+        };
+      },
     }
   )
 );

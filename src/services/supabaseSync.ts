@@ -1,5 +1,8 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { Budget, Category, IntegrationConfig, Reminder, Transaction, Wallet } from '../types/finance';
+
+export type SyncTable = 'wallets' | 'categories' | 'transactions' | 'budgets' | 'reminders';
+export type RealtimeConnectionStatus = 'idle' | 'connecting' | 'live' | 'syncing' | 'error';
 
 let cachedClient: { key: string; client: SupabaseClient } | null = null;
 
@@ -12,7 +15,17 @@ export function getSupabaseClient(config: IntegrationConfig): SupabaseClient | n
   if (cachedClient && cachedClient.key === cacheKey) {
     return cachedClient.client;
   }
-  const client = createClient(url, anon);
+  const client = createClient(url, anon, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+    },
+    realtime: {
+      params: { eventsPerSecond: 10 },
+      timeout: 30000,
+    },
+  });
   cachedClient = { key: cacheKey, client };
   return client;
 }
@@ -25,6 +38,287 @@ export interface SyncBundle {
   reminders: Reminder[];
 }
 
+export type SyncEntityMap = {
+  wallets: Wallet;
+  categories: Category;
+  transactions: Transaction;
+  budgets: Budget;
+  reminders: Reminder;
+};
+
+// =============================================================================
+// Shared Row Mappers
+// =============================================================================
+
+export function walletToRow(w: Wallet, userId: string) {
+  return {
+    id: w.id,
+    user_id: userId,
+    name: w.name,
+    kind: w.kind,
+    sub_type: w.subType,
+    balance: Math.max(0, Math.round(w.balance)),
+    credit_limit: w.creditLimit ?? null,
+    due_day: w.dueDay ?? null,
+    color: w.color,
+    icon: w.icon,
+    note: w.note ?? null,
+    archived: Boolean(w.archived),
+    updated_at: w.updatedAt,
+  };
+}
+
+export function rowToWallet(row: Record<string, any>): Wallet {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    subType: row.sub_type,
+    balance: Number(row.balance) || 0,
+    creditLimit: row.credit_limit ? Number(row.credit_limit) : undefined,
+    dueDay: row.due_day ?? undefined,
+    color: row.color || '#2563eb',
+    icon: row.icon || 'Wallet',
+    note: row.note ?? undefined,
+    archived: Boolean(row.archived),
+    createdAt: row.created_at || new Date().toISOString(),
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+export function categoryToRow(c: Category, userId: string) {
+  return {
+    id: c.id,
+    user_id: userId,
+    name: c.name,
+    type: c.type,
+    icon: c.icon,
+    color: c.color,
+    sub_categories: c.subCategories,
+  };
+}
+
+export function rowToCategory(row: Record<string, any>): Category {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    icon: row.icon || 'Tag',
+    color: row.color || '#2563eb',
+    subCategories: Array.isArray(row.sub_categories) ? row.sub_categories : [],
+  };
+}
+
+export function transactionToRow(t: Transaction, userId: string) {
+  return {
+    id: t.id,
+    user_id: userId,
+    type: t.type,
+    amount: Math.max(1, Math.round(t.amount)),
+    wallet_id: t.walletId,
+    to_wallet_id: t.toWalletId ?? null,
+    category_id: t.categoryId ?? null,
+    sub_category_id: t.subCategoryId ?? null,
+    tx_date: t.date,
+    tx_time: t.time,
+    note: t.note,
+    merchant: t.merchant ?? null,
+    items: t.items ?? null,
+    source: t.source,
+    receipt_meta: t.receiptMeta ?? null,
+    updated_at: t.updatedAt,
+  };
+}
+
+export function rowToTransaction(row: Record<string, any>): Transaction {
+  return {
+    id: row.id,
+    type: row.type,
+    amount: Number(row.amount) || 0,
+    walletId: row.wallet_id,
+    toWalletId: row.to_wallet_id ?? undefined,
+    categoryId: row.category_id ?? undefined,
+    subCategoryId: row.sub_category_id ?? undefined,
+    date: row.tx_date,
+    time: row.tx_time || '00:00',
+    note: row.note || '',
+    merchant: row.merchant ?? undefined,
+    items: Array.isArray(row.items) ? row.items : undefined,
+    source: row.source || 'web',
+    receiptMeta: row.receipt_meta ?? undefined,
+    createdAt: row.created_at || new Date().toISOString(),
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+export function budgetToRow(b: Budget, userId: string) {
+  return {
+    id: b.id,
+    user_id: userId,
+    category_id: b.categoryId,
+    sub_category_id: b.subCategoryId ?? null,
+    month_key: b.month,
+    limit_amount: Math.max(1, Math.round(b.limit)),
+    alert_threshold: b.alertThreshold,
+    notify_telegram: b.notifyTelegram,
+  };
+}
+
+export function rowToBudget(row: Record<string, any>): Budget {
+  return {
+    id: row.id,
+    categoryId: row.category_id,
+    subCategoryId: row.sub_category_id ?? undefined,
+    month: row.month_key || 'monthly',
+    limit: Number(row.limit_amount) || 0,
+    alertThreshold: Number(row.alert_threshold) || 80,
+    notifyTelegram: Boolean(row.notify_telegram),
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export function reminderToRow(r: Reminder, userId: string) {
+  return {
+    id: r.id,
+    user_id: userId,
+    title: r.title,
+    type: r.type,
+    remind_time: r.time,
+    day_of_month: r.dayOfMonth ?? null,
+    amount: r.amount ?? null,
+    wallet_id: r.walletId ?? null,
+    category_id: r.categoryId ?? null,
+    enabled: r.enabled,
+    notify_browser: r.notifyBrowser,
+    notify_telegram: r.notifyTelegram,
+    last_completed_month: r.lastCompletedMonth ?? null,
+  };
+}
+
+export function rowToReminder(row: Record<string, any>): Reminder {
+  return {
+    id: row.id,
+    title: row.title,
+    type: row.type,
+    time: row.remind_time || '20:00',
+    dayOfMonth: row.day_of_month ?? undefined,
+    amount: row.amount ? Number(row.amount) : undefined,
+    walletId: row.wallet_id ?? undefined,
+    categoryId: row.category_id ?? undefined,
+    enabled: Boolean(row.enabled),
+    notifyBrowser: Boolean(row.notify_browser),
+    notifyTelegram: Boolean(row.notify_telegram),
+    lastCompletedMonth: row.last_completed_month ?? undefined,
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+function entityToRow<T extends SyncTable>(
+  table: T,
+  item: SyncEntityMap[T],
+  userId: string
+): Record<string, unknown> {
+  switch (table) {
+    case 'wallets':
+      return walletToRow(item as Wallet, userId);
+    case 'categories':
+      return categoryToRow(item as Category, userId);
+    case 'transactions':
+      return transactionToRow(item as Transaction, userId);
+    case 'budgets':
+      return budgetToRow(item as Budget, userId);
+    case 'reminders':
+      return reminderToRow(item as Reminder, userId);
+  }
+}
+
+function rowToEntity<T extends SyncTable>(table: T, row: Record<string, any>): SyncEntityMap[T] {
+  switch (table) {
+    case 'wallets':
+      return rowToWallet(row) as SyncEntityMap[T];
+    case 'categories':
+      return rowToCategory(row) as SyncEntityMap[T];
+    case 'transactions':
+      return rowToTransaction(row) as SyncEntityMap[T];
+    case 'budgets':
+      return rowToBudget(row) as SyncEntityMap[T];
+    case 'reminders':
+      return rowToReminder(row) as SyncEntityMap[T];
+  }
+}
+
+// =============================================================================
+// Auth Helpers
+// =============================================================================
+
+export async function getSupabaseSession(config: IntegrationConfig): Promise<Session | null> {
+  const client = getSupabaseClient(config);
+  if (!client) return null;
+  const { data } = await client.auth.getSession();
+  return data.session ?? null;
+}
+
+export async function signInSupabase(
+  config: IntegrationConfig,
+  email: string,
+  password: string
+): Promise<{ ok: boolean; session?: Session; message: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, message: 'URL atau Publishable/Anon Key Supabase belum diisi.' };
+
+  const { data, error } = await client.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error || !data.session) {
+    return { ok: false, message: error?.message || 'Gagal login ke Supabase.' };
+  }
+  return { ok: true, session: data.session, message: `Berhasil masuk sebagai ${data.session.user.email}.` };
+}
+
+export async function signUpSupabase(
+  config: IntegrationConfig,
+  email: string,
+  password: string
+): Promise<{ ok: boolean; session?: Session | null; message: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, message: 'URL atau Publishable/Anon Key Supabase belum diisi.' };
+
+  const { data, error } = await client.auth.signUp({
+    email: email.trim(),
+    password,
+  });
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+  if (!data.session) {
+    return {
+      ok: true,
+      session: null,
+      message: 'Akun dibuat. Cek email Anda untuk verifikasi sebelum login.',
+    };
+  }
+  return { ok: true, session: data.session, message: `Akun aktif & masuk sebagai ${data.session.user.email}.` };
+}
+
+export async function signOutSupabase(config: IntegrationConfig): Promise<{ ok: boolean; message: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, message: 'Supabase belum dikonfigurasi.' };
+  const { error } = await client.auth.signOut();
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, message: 'Berhasil keluar dari sesi Supabase.' };
+}
+
+async function resolveUserId(client: SupabaseClient, config: IntegrationConfig): Promise<string | null> {
+  const { data } = await client.auth.getSession();
+  if (data.session?.user?.id) return data.session.user.id;
+  return config.supabaseUserId.trim() || null;
+}
+
+// =============================================================================
+// Full Push / Pull Sync
+// =============================================================================
+
 export async function pushStateToSupabase(
   config: IntegrationConfig,
   bundle: SyncBundle
@@ -32,109 +326,45 @@ export async function pushStateToSupabase(
   const client = getSupabaseClient(config);
   if (!client) return { ok: false, message: 'URL atau Anon/Publishable Key Supabase belum diisi.' };
 
-  const userId = config.supabaseUserId.trim();
-  if (!userId) return { ok: false, message: 'User ID Supabase belum diisi (login atau masukkan UUID user).' };
+  const userId = await resolveUserId(client, config);
+  if (!userId) {
+    return { ok: false, message: 'Silakan login Supabase terlebih dahulu (atau isi User UUID).' };
+  }
 
   try {
-    // Upsert wallets
+    // Upsert parents first to satisfy FK constraints (transactions -> wallets, categories)
     if (bundle.wallets.length > 0) {
-      const { error } = await client.from('wallets').upsert(
-        bundle.wallets.map((w) => ({
-          id: w.id,
-          user_id: userId,
-          name: w.name,
-          kind: w.kind,
-          sub_type: w.subType,
-          balance: Math.round(w.balance),
-          credit_limit: w.creditLimit ?? null,
-          due_day: w.dueDay ?? null,
-          color: w.color,
-          icon: w.icon,
-          note: w.note ?? null,
-          archived: Boolean(w.archived),
-          updated_at: w.updatedAt,
-        }))
-      );
+      const { error } = await client
+        .from('wallets')
+        .upsert(bundle.wallets.map((w) => walletToRow(w, userId)));
       if (error) throw error;
     }
 
-    // Upsert categories
     if (bundle.categories.length > 0) {
-      const { error } = await client.from('categories').upsert(
-        bundle.categories.map((c) => ({
-          id: c.id,
-          user_id: userId,
-          name: c.name,
-          type: c.type,
-          icon: c.icon,
-          color: c.color,
-          sub_categories: c.subCategories,
-        }))
-      );
+      const { error } = await client
+        .from('categories')
+        .upsert(bundle.categories.map((c) => categoryToRow(c, userId)));
       if (error) throw error;
     }
 
-    // Upsert transactions
     if (bundle.transactions.length > 0) {
-      const { error } = await client.from('transactions').upsert(
-        bundle.transactions.map((t) => ({
-          id: t.id,
-          user_id: userId,
-          type: t.type,
-          amount: Math.round(t.amount),
-          wallet_id: t.walletId,
-          to_wallet_id: t.toWalletId ?? null,
-          category_id: t.categoryId ?? null,
-          sub_category_id: t.subCategoryId ?? null,
-          tx_date: t.date,
-          tx_time: t.time,
-          note: t.note,
-          merchant: t.merchant ?? null,
-          items: t.items ?? null,
-          source: t.source,
-          receipt_meta: t.receiptMeta ?? null,
-          updated_at: t.updatedAt,
-        }))
-      );
+      const { error } = await client
+        .from('transactions')
+        .upsert(bundle.transactions.map((t) => transactionToRow(t, userId)));
       if (error) throw error;
     }
 
-    // Upsert budgets
     if (bundle.budgets.length > 0) {
-      const { error } = await client.from('budgets').upsert(
-        bundle.budgets.map((b) => ({
-          id: b.id,
-          user_id: userId,
-          category_id: b.categoryId,
-          sub_category_id: b.subCategoryId ?? null,
-          month_key: b.month,
-          limit_amount: Math.round(b.limit),
-          alert_threshold: b.alertThreshold,
-          notify_telegram: b.notifyTelegram,
-        }))
-      );
+      const { error } = await client
+        .from('budgets')
+        .upsert(bundle.budgets.map((b) => budgetToRow(b, userId)));
       if (error) throw error;
     }
 
-    // Upsert reminders
     if (bundle.reminders.length > 0) {
-      const { error } = await client.from('reminders').upsert(
-        bundle.reminders.map((r) => ({
-          id: r.id,
-          user_id: userId,
-          title: r.title,
-          type: r.type,
-          remind_time: r.time,
-          day_of_month: r.dayOfMonth ?? null,
-          amount: r.amount ?? null,
-          wallet_id: r.walletId ?? null,
-          category_id: r.categoryId ?? null,
-          enabled: r.enabled,
-          notify_browser: r.notifyBrowser,
-          notify_telegram: r.notifyTelegram,
-          last_completed_month: r.lastCompletedMonth ?? null,
-        }))
-      );
+      const { error } = await client
+        .from('reminders')
+        .upsert(bundle.reminders.map((r) => reminderToRow(r, userId)));
       if (error) throw error;
     }
 
@@ -147,7 +377,7 @@ export async function pushStateToSupabase(
 
 export async function pullStateFromSupabase(
   config: IntegrationConfig
-): Promise<{ ok: boolean; data?: Partial<SyncBundle>; message: string }> {
+): Promise<{ ok: boolean; data?: Partial<SyncBundle>; hasRemoteData?: boolean; message: string }> {
   const client = getSupabaseClient(config);
   if (!client) return { ok: false, message: 'URL atau Anon/Publishable Key Supabase belum diisi.' };
 
@@ -166,93 +396,184 @@ export async function pullStateFromSupabase(
     if (bRes.error) throw bRes.error;
     if (rRes.error) throw rRes.error;
 
-    const wallets: Wallet[] = (wRes.data ?? []).map((row) => ({
-      id: row.id,
-      name: row.name,
-      kind: row.kind,
-      subType: row.sub_type,
-      balance: Number(row.balance) || 0,
-      creditLimit: row.credit_limit ? Number(row.credit_limit) : undefined,
-      dueDay: row.due_day ?? undefined,
-      color: row.color || '#2563eb',
-      icon: row.icon || 'Wallet',
-      note: row.note ?? undefined,
-      archived: Boolean(row.archived),
-      createdAt: row.created_at || new Date().toISOString(),
-      updatedAt: row.updated_at || new Date().toISOString(),
-    }));
+    const wallets = (wRes.data ?? []).map(rowToWallet);
+    const categories = (cRes.data ?? []).map(rowToCategory);
+    const transactions = (tRes.data ?? []).map(rowToTransaction);
+    const budgets = (bRes.data ?? []).map(rowToBudget);
+    const reminders = (rRes.data ?? []).map(rowToReminder);
 
-    const categories: Category[] = (cRes.data ?? []).map((row) => ({
-      id: row.id,
-      name: row.name,
-      type: row.type,
-      icon: row.icon || 'Tag',
-      color: row.color || '#2563eb',
-      subCategories: Array.isArray(row.sub_categories) ? row.sub_categories : [],
-    }));
-
-    const transactions: Transaction[] = (tRes.data ?? []).map((row) => ({
-      id: row.id,
-      type: row.type,
-      amount: Number(row.amount) || 0,
-      walletId: row.wallet_id,
-      toWalletId: row.to_wallet_id ?? undefined,
-      categoryId: row.category_id ?? undefined,
-      subCategoryId: row.sub_category_id ?? undefined,
-      date: row.tx_date,
-      time: row.tx_time || '00:00',
-      note: row.note || '',
-      merchant: row.merchant ?? undefined,
-      items: Array.isArray(row.items) ? row.items : undefined,
-      source: row.source || 'web',
-      receiptMeta: row.receipt_meta ?? undefined,
-      createdAt: row.created_at || new Date().toISOString(),
-      updatedAt: row.updated_at || new Date().toISOString(),
-    }));
-
-    const budgets: Budget[] = (bRes.data ?? []).map((row) => ({
-      id: row.id,
-      categoryId: row.category_id,
-      subCategoryId: row.sub_category_id ?? undefined,
-      month: row.month_key || 'monthly',
-      limit: Number(row.limit_amount) || 0,
-      alertThreshold: Number(row.alert_threshold) || 80,
-      notifyTelegram: Boolean(row.notify_telegram),
-      createdAt: row.created_at || new Date().toISOString(),
-    }));
-
-    const reminders: Reminder[] = (rRes.data ?? []).map((row) => ({
-      id: row.id,
-      title: row.title,
-      type: row.type,
-      time: row.remind_time || '20:00',
-      dayOfMonth: row.day_of_month ?? undefined,
-      amount: row.amount ? Number(row.amount) : undefined,
-      walletId: row.wallet_id ?? undefined,
-      categoryId: row.category_id ?? undefined,
-      enabled: Boolean(row.enabled),
-      notifyBrowser: Boolean(row.notify_browser),
-      notifyTelegram: Boolean(row.notify_telegram),
-      lastCompletedMonth: row.last_completed_month ?? undefined,
-      createdAt: row.created_at || new Date().toISOString(),
-    }));
+    const hasRemoteData =
+      wallets.length > 0 ||
+      categories.length > 0 ||
+      transactions.length > 0 ||
+      budgets.length > 0 ||
+      reminders.length > 0;
 
     return {
       ok: true,
-      data: {
-        ...(wallets.length ? { wallets } : {}),
-        ...(categories.length ? { categories } : {}),
-        ...(transactions.length ? { transactions } : {}),
-        ...(budgets.length ? { budgets } : {}),
-        ...(reminders.length ? { reminders } : {}),
-      },
-      message: `Data terbaru ditarik dari Supabase (${transactions.length} transaksi, ${wallets.length} dompet).`,
+      hasRemoteData,
+      data: hasRemoteData
+        ? {
+            wallets,
+            categories,
+            transactions,
+            budgets,
+            reminders,
+          }
+        : undefined,
+      message: hasRemoteData
+        ? `Data terbaru ditarik dari Supabase (${transactions.length} transaksi, ${wallets.length} dompet).`
+        : 'Database Supabase masih kosong. Klik "Push ke Supabase" untuk mengunggah data lokal Anda.',
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, message: `Gagal tarik data Supabase: ${msg}` };
   }
 }
+
+// =============================================================================
+// Incremental Mutation Sync (for Auto-Sync Realtime)
+// =============================================================================
+
+export async function upsertRemoteEntity<T extends SyncTable>(
+  config: IntegrationConfig,
+  table: T,
+  item: SyncEntityMap[T]
+): Promise<{ ok: boolean; message?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, message: 'Supabase belum dikonfigurasi.' };
+  const userId = await resolveUserId(client, config);
+  if (!userId) return { ok: false, message: 'Belum login ke Supabase Auth.' };
+
+  const { error } = await client.from(table).upsert(entityToRow(table, item, userId));
+  if (error) return { ok: false, message: `[${table}] ${error.message}` };
+  return { ok: true };
+}
+
+export async function deleteRemoteEntity(
+  config: IntegrationConfig,
+  table: SyncTable,
+  id: string
+): Promise<{ ok: boolean; message?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client) return { ok: false, message: 'Supabase belum dikonfigurasi.' };
+  const userId = await resolveUserId(client, config);
+  if (!userId) return { ok: false, message: 'Belum login ke Supabase Auth.' };
+
+  const { error } = await client.from(table).delete().eq('id', id).eq('user_id', userId);
+  if (error) return { ok: false, message: `[${table}] ${error.message}` };
+  return { ok: true };
+}
+
+// =============================================================================
+// Supabase Realtime Subscription
+// =============================================================================
+
+export interface RealtimeHandlers {
+  onUpsert: <T extends SyncTable>(table: T, record: SyncEntityMap[T]) => void;
+  onDelete: (table: SyncTable, id: string) => void;
+  onStatusChange: (status: RealtimeConnectionStatus, message?: string) => void;
+}
+
+const SYNC_TABLES: SyncTable[] = ['wallets', 'categories', 'transactions', 'budgets', 'reminders'];
+
+export function subscribeToRealtimeChanges(
+  config: IntegrationConfig,
+  userId: string,
+  handlers: RealtimeHandlers
+): () => void {
+  const client = getSupabaseClient(config);
+  if (!client || !userId) {
+    handlers.onStatusChange('idle');
+    return () => {};
+  }
+
+  let active = true;
+  let retryCount = 0;
+  let retryTimer: number | null = null;
+  let currentChannel: RealtimeChannel | null = null;
+
+  const startChannel = async () => {
+    if (!active) return;
+    handlers.onStatusChange('connecting');
+
+    const { data } = await client.auth.getSession();
+    if (!active) return;
+    if (data.session?.access_token) {
+      await client.realtime.setAuth(data.session.access_token);
+    }
+
+    const topic = `dompetku-realtime-${userId}-${Date.now().toString(36)}`;
+    let channel: RealtimeChannel = client.channel(topic);
+    currentChannel = channel;
+
+    for (const table of SYNC_TABLES) {
+      channel = channel.on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table,
+          filter: `user_id=eq.${userId}`,
+        },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as Record<string, any> | undefined)?.id;
+            if (typeof oldId === 'string' && oldId) {
+              handlers.onDelete(table, oldId);
+            }
+            return;
+          }
+          const rec = payload.new as Record<string, any> | undefined;
+          if (rec && typeof rec.id === 'string') {
+            handlers.onUpsert(table, rowToEntity(table, rec));
+          }
+        }
+      );
+    }
+
+    channel.subscribe((status, err) => {
+      if (!active || currentChannel !== channel) return;
+      if (status === 'SUBSCRIBED') {
+        retryCount = 0;
+        handlers.onStatusChange('live');
+      } else if (status === 'TIMED_OUT' && retryCount < 2) {
+        retryCount += 1;
+        handlers.onStatusChange('connecting', `Koneksi Realtime lambat, mencoba ulang (${retryCount}/2)...`);
+        void client.removeChannel(channel);
+        retryTimer = window.setTimeout(() => {
+          void startChannel();
+        }, 1500);
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        handlers.onStatusChange(
+          'error',
+          err?.message || `Realtime ${status.toLowerCase()}. Periksa koneksi internet atau refresh halaman.`
+        );
+      } else if (status === 'CLOSED') {
+        handlers.onStatusChange('idle');
+      }
+    }, 30000);
+  };
+
+  void startChannel();
+
+  return () => {
+    active = false;
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (currentChannel) {
+      const ch = currentChannel;
+      currentChannel = null;
+      void client.removeChannel(ch);
+    }
+  };
+}
+
+// =============================================================================
+// Direct Telegram & Browser Notification Helpers
+// =============================================================================
 
 export async function sendTelegramDirectMessage(
   botToken: string,

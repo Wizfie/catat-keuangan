@@ -91,8 +91,12 @@ create index if not exists idx_wallets_user on public.wallets(user_id);
 create index if not exists idx_categories_user on public.categories(user_id);
 create index if not exists idx_transactions_user_date on public.transactions(user_id, tx_date desc);
 create index if not exists idx_transactions_wallet on public.transactions(wallet_id);
+create index if not exists idx_transactions_to_wallet on public.transactions(to_wallet_id);
+create index if not exists idx_transactions_category on public.transactions(category_id);
 create index if not exists idx_budgets_user on public.budgets(user_id);
 create index if not exists idx_reminders_user on public.reminders(user_id);
+create index if not exists idx_reminders_wallet on public.reminders(wallet_id);
+create index if not exists idx_reminders_category on public.reminders(category_id);
 create index if not exists idx_telegram_links_user on public.telegram_links(user_id);
 
 -- Security-invoker Net Worth summary view
@@ -150,3 +154,31 @@ create policy "telegram_links_select_own" on public.telegram_links for select to
 create policy "telegram_links_insert_own" on public.telegram_links for insert to authenticated with check ((select auth.uid()) = user_id);
 create policy "telegram_links_update_own" on public.telegram_links for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "telegram_links_delete_own" on public.telegram_links for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- =============================================================================
+-- Supabase Realtime Setup (idempotent)
+-- Enables live INSERT / UPDATE / DELETE streaming across devices, Bot Telegram,
+-- and iOS Shortcuts / Widget.
+-- =============================================================================
+alter table public.wallets replica identity full;
+alter table public.categories replica identity full;
+alter table public.transactions replica identity full;
+alter table public.budgets replica identity full;
+alter table public.reminders replica identity full;
+
+do $$
+declare
+  tbl text;
+begin
+  foreach tbl in array array['wallets', 'categories', 'transactions', 'budgets', 'reminders'] loop
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = tbl
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    end if;
+  end loop;
+end $$;

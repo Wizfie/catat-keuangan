@@ -1,5 +1,5 @@
 import type { Budget, Category, Reminder, Transaction, Wallet } from '../types/finance';
-import { formatShortMonthLabel, shiftMonth } from './format';
+import { formatShortMonthLabel, isDateInPeriod, shiftMonth } from './format';
 
 export interface NetWorthSummary {
   totalAssets: number;
@@ -39,13 +39,17 @@ export interface MonthlySummary {
   transactionCount: number;
 }
 
-export function computeMonthlySummary(transactions: Transaction[], monthKey: string): MonthlySummary {
+export function computeMonthlySummary(
+  transactions: Transaction[],
+  monthKey: string,
+  cutoffDay = 1
+): MonthlySummary {
   let income = 0;
   let expense = 0;
   let count = 0;
 
   for (const tx of transactions) {
-    if (!tx.date.startsWith(monthKey)) continue;
+    if (!isDateInPeriod(tx.date, monthKey, cutoffDay)) continue;
     count++;
     if (tx.type === 'income') income += tx.amount;
     if (tx.type === 'expense') expense += tx.amount;
@@ -80,10 +84,13 @@ export function computeBudgetStatuses(
   budgets: Budget[],
   transactions: Transaction[],
   categories: Category[],
-  monthKey: string
+  monthKey: string,
+  cutoffDay = 1
 ): BudgetStatus[] {
   const applicable = budgets.filter((b) => b.month === 'monthly' || b.month === monthKey);
-  const monthExpenses = transactions.filter((t) => t.type === 'expense' && t.date.startsWith(monthKey));
+  const monthExpenses = transactions.filter(
+    (t) => t.type === 'expense' && isDateInPeriod(t.date, monthKey, cutoffDay)
+  );
 
   return applicable.map((budget) => {
     const cat = categories.find((c) => c.id === budget.categoryId);
@@ -128,12 +135,13 @@ export interface CashflowPoint {
 export function computeCashflowSeries(
   transactions: Transaction[],
   endMonthKey: string,
-  monthsCount = 6
+  monthsCount = 6,
+  cutoffDay = 1
 ): CashflowPoint[] {
   const result: CashflowPoint[] = [];
   for (let i = monthsCount - 1; i >= 0; i--) {
     const mKey = shiftMonth(endMonthKey, -i);
-    const summary = computeMonthlySummary(transactions, mKey);
+    const summary = computeMonthlySummary(transactions, mKey, cutoffDay);
     result.push({
       month: mKey,
       label: formatShortMonthLabel(mKey),
@@ -158,9 +166,12 @@ export function computeCategoryBreakdown(
   transactions: Transaction[],
   categories: Category[],
   monthKey: string,
-  type: 'expense' | 'income' = 'expense'
+  type: 'expense' | 'income' = 'expense',
+  cutoffDay = 1
 ): CategorySlice[] {
-  const filtered = transactions.filter((t) => t.type === type && t.date.startsWith(monthKey));
+  const filtered = transactions.filter(
+    (t) => t.type === type && isDateInPeriod(t.date, monthKey, cutoffDay)
+  );
   const total = filtered.reduce((s, t) => s + t.amount, 0);
   if (total === 0) return [];
 
@@ -223,7 +234,8 @@ export function computeNetWorthHistory(
   wallets: Wallet[],
   transactions: Transaction[],
   endMonthKey: string,
-  monthsCount = 6
+  monthsCount = 6,
+  cutoffDay = 1
 ): NetWorthPoint[] {
   const walletMap = new Map(wallets.map((w) => [w.id, w]));
   const current = computeNetWorth(wallets);
@@ -244,7 +256,7 @@ export function computeNetWorthHistory(
     });
 
     // Undo this month's transactions to estimate previous month-end balances
-    const monthTxs = transactions.filter((t) => t.date.startsWith(mKey));
+    const monthTxs = transactions.filter((t) => isDateInPeriod(t.date, mKey, cutoffDay));
     for (const tx of monthTxs) {
       const fromWallet = walletMap.get(tx.walletId);
       const toWallet = tx.toWalletId ? walletMap.get(tx.toWalletId) : undefined;

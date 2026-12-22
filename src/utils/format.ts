@@ -87,6 +87,76 @@ export function shiftMonth(monthKey: string, delta: number): string {
   return getCurrentMonthKey(d);
 }
 
+export function clampCutoffDay(day: number): number {
+  if (!Number.isFinite(day)) return 1;
+  return Math.min(28, Math.max(1, Math.round(day)));
+}
+
+/**
+ * Returns inclusive YYYY-MM-DD start/end bounds for a period key.
+ * When cutoffDay === 1, uses normal calendar month (01..lastDay).
+ * When cutoffDay is 2..28 (e.g. 25), "2026-12" covers 2026-11-25 .. 2026-12-24.
+ */
+export function getPeriodRange(monthKey: string, cutoffDay = 1): { start: string; end: string } {
+  const [y, m] = monthKey.split('-').map(Number);
+  const cutoff = clampCutoffDay(cutoffDay);
+  if (cutoff === 1) {
+    const lastDay = new Date(y, m, 0).getDate();
+    const mm = String(m).padStart(2, '0');
+    return {
+      start: `${y}-${mm}-01`,
+      end: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`,
+    };
+  }
+  const prevKey = shiftMonth(monthKey, -1);
+  const ddStart = String(cutoff).padStart(2, '0');
+  const ddEnd = String(cutoff - 1).padStart(2, '0');
+  return {
+    start: `${prevKey}-${ddStart}`,
+    end: `${monthKey}-${ddEnd}`,
+  };
+}
+
+export function getPeriodMonthKey(dateStr: string, cutoffDay = 1): string {
+  const cutoff = clampCutoffDay(cutoffDay);
+  const monthPart = dateStr.slice(0, 7);
+  if (cutoff === 1 || dateStr.length < 10) return monthPart;
+  const day = Number(dateStr.slice(8, 10));
+  if (Number.isFinite(day) && day >= cutoff) {
+    return shiftMonth(monthPart, 1);
+  }
+  return monthPart;
+}
+
+export function getCurrentPeriodMonthKey(date = new Date(), cutoffDay = 1): string {
+  return getPeriodMonthKey(getTodayDateStr(date), cutoffDay);
+}
+
+export function isDateInPeriod(dateStr: string, monthKey: string, cutoffDay = 1): boolean {
+  const cutoff = clampCutoffDay(cutoffDay);
+  if (cutoff === 1) return dateStr.startsWith(monthKey);
+  const { start, end } = getPeriodRange(monthKey, cutoff);
+  return dateStr >= start && dateStr <= end;
+}
+
+export function formatPeriodRangeLabel(monthKey: string, cutoffDay = 1): string {
+  const cutoff = clampCutoffDay(cutoffDay);
+  if (cutoff === 1) return formatMonthLabel(monthKey);
+  const { start, end } = getPeriodRange(monthKey, cutoff);
+  const [sy, sm, sd] = start.split('-').map(Number);
+  const [ey, em, ed] = end.split('-').map(Number);
+  const sDate = new Date(sy, sm - 1, sd);
+  const eDate = new Date(ey, em - 1, ed);
+  if (sy === ey) {
+    const sLabel = sDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+    const eLabel = eDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+    return `${sLabel} – ${eLabel}`;
+  }
+  const sLabel = sDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const eLabel = eDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${sLabel} – ${eLabel}`;
+}
+
 export function generateId(prefix = 'id'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;

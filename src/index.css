@@ -233,3 +233,96 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 .pb-safe {
   padding-bottom: calc(5rem + var(--safe-bottom));
 }
+
+/* Custom Select Dropdown Popover */
+@keyframes dropdown-enter-top {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dropdown-enter-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dropdown-popover {
+  box-shadow: 0 10px 28px -6px rgba(9, 9, 11, 0.14), 0 2px 6px -1px rgba(9, 9, 11, 0.06);
+}
+
+.dropdown-from-top {
+  transform-origin: top center;
+  animation: dropdown-enter-top 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dropdown-from-bottom {
+  transform-origin: bottom center;
+  animation: dropdown-enter-bottom 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html.dark .dropdown-popover {
+  background-color: #141418;
+  border-color: #27272a;
+  box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+html.dark .dropdown-popover [role="option"]:hover:not([aria-selected="true"]),
+html.dark .dropdown-popover [role="option"].bg-zinc-100:not([aria-selected="true"]) {
+  background-color: #27272a;
+  color: #fafafa;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dropdown-from-top,
+  .dropdown-from-bottom {
+    animation: none;
+  }
+}
+
+/* Calendar Heatmap Intensity Scales (Light & Dark Mode) */
+.heatmap-empty {
+  background-color: #f4f4f5;
+  border-color: #e4e4e7;
+  color: #71717a;
+}
+html.dark .heatmap-empty {
+  background-color: #18181b;
+  border-color: #27272a;
+  color: #a1a1aa;
+}
+
+.heatmap-exp-1 { background-color: #ffe4e6; border-color: #fecdd3; color: #9f1239; }
+.heatmap-exp-2 { background-color: #fda4af; border-color: #fb7185; color: #881337; }
+.heatmap-exp-3 { background-color: #f43f5e; border-color: #e11d48; color: #ffffff; }
+.heatmap-exp-4 { background-color: #be123c; border-color: #9f1239; color: #ffffff; }
+
+html.dark .heatmap-exp-1 { background-color: #3f121e; border-color: #5c1927; color: #fda4af; }
+html.dark .heatmap-exp-2 { background-color: #6e192d; border-color: #9f1239; color: #fecdd3; }
+html.dark .heatmap-exp-3 { background-color: #be123c; border-color: #e11d48; color: #ffffff; }
+html.dark .heatmap-exp-4 { background-color: #f43f5e; border-color: #fb7185; color: #ffffff; }
+
+.heatmap-inc-1 { background-color: #dbeafe; border-color: #bfdbfe; color: #1e40af; }
+.heatmap-inc-2 { background-color: #93c5fd; border-color: #60a5fa; color: #1e3a8a; }
+.heatmap-inc-3 { background-color: #3b82f6; border-color: #2563eb; color: #ffffff; }
+.heatmap-inc-4 { background-color: #1d4ed8; border-color: #1e40af; color: #ffffff; }
+
+html.dark .heatmap-inc-1 { background-color: #172554; border-color: #1e3a8a; color: #93c5fd; }
+html.dark .heatmap-inc-2 { background-color: #1e3a8a; border-color: #1d4ed8; color: #bfdbfe; }
+html.dark .heatmap-inc-3 { background-color: #2563eb; border-color: #3b82f6; color: #ffffff; }
+html.dark .heatmap-inc-4 { background-color: #3b82f6; border-color: #60a5fa; color: #ffffff; }
+
+.heatmap-pos-text { color: #1d4ed8; }
+.heatmap-neg-text { color: #be123c; }
+html.dark .heatmap-pos-text { color: #93c5fd; }
+html.dark .heatmap-neg-text { color: #fda4af; }

@@ -7,12 +7,11 @@ import {
   Camera,
   ChevronRight,
   CreditCard,
-  Plus,
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
 import { useMemo } from 'react';
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { Area, AreaChart, LabelList, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { SwipeableRow } from '../components/SwipeableRow';
@@ -25,7 +24,7 @@ import {
   computeWeeklySpending,
   getActiveReminders,
 } from '../utils/financeCalc';
-import { formatCompactIDR, formatDateID, formatIDR, formatMonthLabel } from '../utils/format';
+import { formatCompactIDR, formatDateID, formatIDR, formatPeriodRangeLabel } from '../utils/format';
 
 export function DashboardView() {
   const {
@@ -35,6 +34,7 @@ export function DashboardView() {
     budgets,
     reminders,
     selectedMonth,
+    monthCutoffDay,
     isMobileLayout,
     setActiveTab,
     setSelectedTransactionId,
@@ -45,16 +45,16 @@ export function DashboardView() {
 
   const nw = useMemo(() => computeNetWorth(wallets), [wallets]);
   const summary = useMemo(
-    () => computeMonthlySummary(transactions, selectedMonth),
-    [transactions, selectedMonth]
+    () => computeMonthlySummary(transactions, selectedMonth, monthCutoffDay),
+    [transactions, selectedMonth, monthCutoffDay]
   );
   const budgetStatuses = useMemo(
-    () => computeBudgetStatuses(budgets, transactions, categories, selectedMonth),
-    [budgets, transactions, categories, selectedMonth]
+    () => computeBudgetStatuses(budgets, transactions, categories, selectedMonth, monthCutoffDay),
+    [budgets, transactions, categories, selectedMonth, monthCutoffDay]
   );
   const cashflowSeries = useMemo(
-    () => computeCashflowSeries(transactions, selectedMonth, 6),
-    [transactions, selectedMonth]
+    () => computeCashflowSeries(transactions, selectedMonth, 6, monthCutoffDay),
+    [transactions, selectedMonth, monthCutoffDay]
   );
   const weekly = useMemo(() => computeWeeklySpending(transactions), [transactions]);
   const weeklyMax = useMemo(
@@ -68,19 +68,19 @@ export function DashboardView() {
     () =>
       [...transactions]
         .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
-        .slice(0, 8),
-    [transactions]
+        .slice(0, isMobileLayout ? 5 : 8),
+    [transactions, isMobileLayout]
   );
 
   const walletMap = useMemo(() => new Map(wallets.map((w) => [w.id, w])), [wallets]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       {/* Minimalist shadcn Net Worth Card */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs">
-        <div className="flex items-start justify-between gap-3">
-          <div>
+      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-5">
+        <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <p className="text-xs font-medium text-zinc-500">Net Worth</p>
               <InfoTooltip
@@ -91,20 +91,20 @@ export function DashboardView() {
                 Utang {nw.debtToAssetRatio}%
               </span>
             </div>
-            <h2 className="mt-1.5 text-3xl font-semibold tracking-tight text-zinc-950 tabular-nums sm:text-4xl">
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-1.5 sm:text-4xl">
               {formatIDR(nw.netWorth)}
             </h2>
           </div>
           <button
             type="button"
             onClick={() => setActiveTab('wallets')}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-50 hover:text-zinc-950"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-50 hover:text-zinc-950 sm:h-8 sm:px-2.5 sm:text-xs"
           >
-            {wallets.filter((w) => !w.archived).length} Dompet <ChevronRight size={13} />
+            {wallets.filter((w) => !w.archived).length} Dompet <ChevronRight size={12} />
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-zinc-100 pt-4 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-zinc-100 pt-3 sm:mt-4 sm:grid-cols-3 sm:pt-4">
           <div>
             <p className="text-[11px] font-medium text-zinc-500">Total Aset</p>
             <p className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 sm:text-base">
@@ -117,105 +117,133 @@ export function DashboardView() {
               -{formatIDR(nw.totalLiabilities)}
             </p>
           </div>
-          <div className="col-span-2 sm:col-span-1">
+          <div className="hidden sm:block">
             <p className="text-[11px] font-medium text-zinc-500">Kesehatan Utang</p>
-            <p className="mt-0.5 text-sm font-semibold text-blue-600 sm:text-base">
+            <p className="mt-0.5 text-base font-semibold text-blue-600">
               {nw.debtToAssetRatio <= 30 ? 'Sehat' : nw.debtToAssetRatio <= 50 ? 'Waspada' : 'Perlu Perhatian'}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Budget Alert Banners (shadcn Alert style) */}
+      {/* Budget Alert Banners (compact single summary bar on mobile) */}
       {warningBudgets.length > 0 && (
-        <section className="space-y-2">
-          {warningBudgets.map((b) => (
-            <div
-              key={b.budget.id}
-              onClick={() => setActiveTab('budgets')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && setActiveTab('budgets')}
-              className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition hover:bg-opacity-90 ${
-                b.status === 'exceeded'
-                  ? 'border-rose-200 bg-rose-50/70 text-rose-900'
-                  : 'border-amber-200 bg-amber-50/70 text-amber-900'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {b.status === 'exceeded' ? (
-                  <ShieldAlert size={16} className="shrink-0 text-rose-600" />
-                ) : (
-                  <AlertTriangle size={16} className="shrink-0 text-amber-600" />
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold">
-                    {b.status === 'exceeded' ? 'Melampaui batas budget:' : 'Mendekati batas:'}{' '}
-                    {b.categoryName}
-                    {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
-                  </p>
-                  <p className="truncate text-[11px] opacity-80 tabular-nums">
-                    {formatIDR(b.spent)} dari {formatIDR(b.budget.limit)}
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+        isMobileLayout && warningBudgets.length > 1 ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab('budgets')}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition ${
+              warningBudgets.some((b) => b.status === 'exceeded')
+                ? 'border-rose-200 bg-rose-50/70 text-rose-900'
+                : 'border-amber-200 bg-amber-50/70 text-amber-900'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              {warningBudgets.some((b) => b.status === 'exceeded') ? (
+                <ShieldAlert size={15} className="shrink-0 text-rose-600" />
+              ) : (
+                <AlertTriangle size={15} className="shrink-0 text-amber-600" />
+              )}
+              <p className="truncate text-xs font-semibold">
+                {warningBudgets.length} budget perlu perhatian
+              </p>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium opacity-80">
+              Cek <ChevronRight size={13} />
+            </span>
+          </button>
+        ) : (
+          <section className="space-y-2">
+            {warningBudgets.map((b) => (
+              <div
+                key={b.budget.id}
+                onClick={() => setActiveTab('budgets')}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => e.key === 'Enter' && setActiveTab('budgets')}
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 transition hover:bg-opacity-90 sm:px-3.5 sm:py-2.5 ${
                   b.status === 'exceeded'
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-amber-600 text-white'
+                    ? 'border-rose-200 bg-rose-50/70 text-rose-900'
+                    : 'border-amber-200 bg-amber-50/70 text-amber-900'
                 }`}
               >
-                {b.percent}%
-              </span>
-            </div>
-          ))}
-        </section>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {b.status === 'exceeded' ? (
+                    <ShieldAlert size={16} className="shrink-0 text-rose-600" />
+                  ) : (
+                    <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold">
+                      {b.status === 'exceeded' ? 'Melampaui batas budget:' : 'Mendekati batas:'}{' '}
+                      {b.categoryName}
+                      {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
+                    </p>
+                    <p className="truncate text-[11px] opacity-80 tabular-nums">
+                      {formatIDR(b.spent)} dari {formatIDR(b.budget.limit)}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    b.status === 'exceeded'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-amber-600 text-white'
+                  }`}
+                >
+                  {b.percent}%
+                </span>
+              </div>
+            ))}
+          </section>
+        )
       )}
 
       {/* Monthly Cashflow KPIs */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="truncate font-medium">Pemasukan</span>
-            <ArrowUpRight size={14} className="shrink-0 text-emerald-600" />
+      <section className="grid grid-cols-3 gap-2 sm:gap-2.5">
+        <div className="rounded-xl border border-zinc-200 bg-white p-2.5 shadow-2xs sm:p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-zinc-500 sm:text-xs">
+            <span className="truncate font-medium">Masuk</span>
+            <ArrowUpRight size={13} className="shrink-0 text-emerald-600" />
           </div>
-          <p className="mt-2 text-sm font-semibold tracking-tight text-zinc-950 tabular-nums sm:text-lg">
+          <p className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-lg">
             {formatCompactIDR(summary.income)}
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-zinc-400">{formatMonthLabel(selectedMonth)}</p>
+          <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">
+            {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
+          </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="truncate font-medium">Pengeluaran</span>
-            <ArrowDownRight size={14} className="shrink-0 text-rose-600" />
+        <div className="rounded-xl border border-zinc-200 bg-white p-2.5 shadow-2xs sm:p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-zinc-500 sm:text-xs">
+            <span className="truncate font-medium">Keluar</span>
+            <ArrowDownRight size={13} className="shrink-0 text-rose-600" />
           </div>
-          <p className="mt-2 text-sm font-semibold tracking-tight text-zinc-950 tabular-nums sm:text-lg">
+          <p className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-lg">
             {formatCompactIDR(summary.expense)}
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-zinc-400">{summary.transactionCount} catatan</p>
+          <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">{summary.transactionCount} catatan</p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
+        <div className="rounded-xl border border-zinc-200 bg-white p-2.5 shadow-2xs sm:p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-zinc-500 sm:text-xs">
             <span className="truncate font-medium">Arus Kas</span>
-            <TrendingUp size={14} className="shrink-0 text-blue-600" />
+            <TrendingUp size={13} className="shrink-0 text-blue-600" />
           </div>
           <p
-            className={`mt-2 text-sm font-semibold tracking-tight tabular-nums sm:text-lg ${
+            className={`mt-1 text-[13px] font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-lg ${
               summary.netCashflow >= 0 ? 'text-blue-600' : 'text-rose-600'
             }`}
           >
             {formatCompactIDR(summary.netCashflow)}
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-zinc-400">Tabungan {summary.savingsRate}%</p>
+          <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">Tabungan {summary.savingsRate}%</p>
         </div>
       </section>
 
       {/* Weekly Spending Monitor (matches iOS Widget) */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-        <div className="flex items-start justify-between gap-3">
+      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-4">
+        <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
               <p className="text-xs font-medium text-zinc-500">Pengeluaran Minggu Ini</p>
@@ -224,8 +252,8 @@ export function DashboardView() {
                 text={`Total pengeluaran Senin–Minggu (${weekly.weekStart} s/d ${weekly.weekEnd}). Data ini juga dipakai oleh iOS Home Screen Widget.`}
               />
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <p className="text-xl font-semibold tracking-tight text-zinc-950 tabular-nums">
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-2 sm:mt-1">
+              <p className="text-lg font-semibold tracking-tight text-zinc-950 tabular-nums sm:text-xl">
                 {formatIDR(weekly.thisWeekTotal)}
               </p>
               {weekly.deltaPercent !== null && (
@@ -242,14 +270,6 @@ export function DashboardView() {
               )}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setMobileSheetOpen(true)}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-xs font-medium text-white shadow-2xs transition hover:bg-blue-700 lg:hidden"
-          >
-            <Plus size={13} /> Catat
-          </button>
         </div>
 
         <div className="mt-3 grid grid-cols-7 items-end gap-1.5 pt-1">
@@ -263,9 +283,15 @@ export function DashboardView() {
                   : d.amount >= 1_000
                     ? `${Math.round(d.amount / 1_000)}k`
                     : String(Math.round(d.amount));
+            const dayPct =
+              weekly.thisWeekTotal > 0 ? Math.round((d.amount / weekly.thisWeekTotal) * 100) : 0;
             return (
-              <div key={d.date} className="flex flex-col items-center gap-1" title={`${d.dayLabel}: ${formatIDR(d.amount)}`}>
-                <div className="flex h-14 w-full flex-col items-center justify-end gap-1">
+              <div
+                key={d.date}
+                className="flex flex-col items-center gap-1"
+                title={`${d.dayLabel}: ${formatIDR(d.amount)}${d.amount > 0 ? ` (${dayPct}%)` : ''}`}
+              >
+                <div className="flex h-16 w-full flex-col items-center justify-end gap-0.5">
                   {barLabel && (
                     <span
                       className={`text-[9px] leading-none tabular-nums ${
@@ -273,6 +299,11 @@ export function DashboardView() {
                       }`}
                     >
                       {barLabel}
+                    </span>
+                  )}
+                  {d.amount > 0 && (
+                    <span className="text-[8px] leading-none text-zinc-400 tabular-nums">
+                      {dayPct}%
                     </span>
                   )}
                   <div
@@ -349,7 +380,7 @@ export function DashboardView() {
         </section>
       )}
 
-      {/* Multi-Dompet Strip */}
+      {/* Multi-Dompet Grid (2 cols on mobile, strip on desktop) */}
       <section>
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-semibold tracking-tight text-zinc-900">Dompet & Liabilitas</h3>
@@ -358,35 +389,36 @@ export function DashboardView() {
             onClick={() => setActiveTab('wallets')}
             className="text-xs font-medium text-blue-600 hover:underline"
           >
-            Lihat Semua
+            Semua
           </button>
         </div>
-        <div className="flex gap-2.5 overflow-x-auto pb-1">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2.5 sm:overflow-x-auto sm:pb-1">
           {wallets
             .filter((w) => !w.archived)
+            .slice(0, isMobileLayout ? 4 : 12)
             .map((w) => (
               <button
                 key={w.id}
                 type="button"
                 onClick={() => setActiveTab('wallets')}
-                className="flex min-w-[164px] shrink-0 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-3 text-left shadow-2xs transition hover:border-blue-300"
+                className="flex min-w-0 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-2.5 text-left shadow-2xs transition hover:border-blue-300 sm:min-w-[164px] sm:shrink-0 sm:p-3"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <IconBadge name={w.icon} color={w.color} size="sm" />
+                <div className="flex items-center justify-between gap-1.5">
+                  <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'xs' : 'sm'} />
                   <span
-                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                    className={`rounded-md border px-1.5 py-0.5 text-[9px] font-medium sm:text-[10px] ${
                       w.kind === 'liability'
                         ? 'border-rose-200 bg-rose-50/70 text-rose-700'
                         : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                     }`}
                   >
-                    {w.kind === 'liability' ? 'Liabilitas' : 'Aset'}
+                    {w.kind === 'liability' ? 'Utang' : 'Aset'}
                   </span>
                 </div>
-                <div className="mt-2.5">
-                  <p className="truncate text-xs text-zinc-500">{w.name}</p>
+                <div className="mt-2">
+                  <p className="truncate text-[11px] text-zinc-500 sm:text-xs">{w.name}</p>
                   <p
-                    className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                    className={`mt-0.5 truncate text-[13px] font-semibold tabular-nums sm:text-sm ${
                       w.kind === 'liability' ? 'text-rose-600' : 'text-zinc-950'
                     }`}
                   >
@@ -400,8 +432,8 @@ export function DashboardView() {
       </section>
 
       {/* Cashflow Chart */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-        <div className="mb-3 flex items-center justify-between">
+      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-4">
+        <div className="mb-2 flex items-center justify-between sm:mb-3">
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-semibold tracking-tight text-zinc-900">Arus Kas 6 Bulan</h3>
             <InfoTooltip align="left" text="Perbandingan tren pemasukan dan pengeluaran selama 6 bulan terakhir." />
@@ -414,13 +446,42 @@ export function DashboardView() {
             Analitik
           </button>
         </div>
-        <div className="h-44 w-full">
+        <div className="h-40 w-full sm:h-48">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={cashflowSeries} margin={{ top: 5, right: 6, left: 6, bottom: 0 }}>
+            <AreaChart data={cashflowSeries} margin={{ top: 20, right: 12, left: 12, bottom: 0 }}>
               <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
               <Tooltip
-                formatter={(value) => formatIDR(Number(value))}
-                contentStyle={{ borderRadius: '8px', border: '1px solid #e4e4e7', fontSize: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' }}
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  const inc = Number(payload.find((p) => p.dataKey === 'income')?.value ?? 0);
+                  const exp = Number(payload.find((p) => p.dataKey === 'expense')?.value ?? 0);
+                  const savPct = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : null;
+                  return (
+                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
+                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
+                      <p className="flex justify-between gap-3 tabular-nums">
+                        <span className="text-blue-600">Pemasukan</span>
+                        <span className="font-semibold text-zinc-900">{formatIDR(inc)}</span>
+                      </p>
+                      <p className="flex justify-between gap-3 tabular-nums">
+                        <span className="text-rose-600">Pengeluaran</span>
+                        <span className="font-semibold text-zinc-900">
+                          {formatIDR(exp)}
+                          {inc > 0 && (
+                            <span className="ml-1 font-normal text-zinc-500">
+                              ({Math.round((exp / inc) * 100)}%)
+                            </span>
+                          )}
+                        </span>
+                      </p>
+                      {savPct !== null && (
+                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] text-blue-600 tabular-nums">
+                          Tabungan: <strong>{savPct}%</strong>
+                        </p>
+                      )}
+                    </div>
+                  );
+                }}
               />
               <Area
                 type="monotone"
@@ -428,18 +489,44 @@ export function DashboardView() {
                 name="Pemasukan"
                 stroke="#2563eb"
                 strokeWidth={2}
+                dot={{ r: 2.5, fill: '#2563eb' }}
                 fill="#2563eb"
                 fillOpacity={0.08}
-              />
+              >
+                <LabelList
+                  dataKey="income"
+                  position="top"
+                  offset={6}
+                  formatter={(v: unknown) => {
+                    const n = Number(v);
+                    if (!n) return '';
+                    return formatCompactIDR(n).replace('Rp ', '');
+                  }}
+                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
+                />
+              </Area>
               <Area
                 type="monotone"
                 dataKey="expense"
                 name="Pengeluaran"
                 stroke="#f43f5e"
                 strokeWidth={2}
+                dot={{ r: 2.5, fill: '#f43f5e' }}
                 fill="#f43f5e"
                 fillOpacity={0.07}
-              />
+              >
+                <LabelList
+                  dataKey="expense"
+                  position="bottom"
+                  offset={6}
+                  formatter={(v: unknown) => {
+                    const n = Number(v);
+                    if (!n) return '';
+                    return formatCompactIDR(n).replace('Rp ', '');
+                  }}
+                  style={{ fontSize: 9, fontWeight: 600, fill: '#e11d48' }}
+                />
+              </Area>
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -527,16 +614,10 @@ export function DashboardView() {
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => setMobileSheetOpen(true)}
-          className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white text-xs font-medium text-zinc-800 shadow-2xs hover:bg-zinc-50 lg:hidden"
-        >
-          <Plus size={14} /> Catat Transaksi / Scan Struk
-        </button>
       </section>
 
-      {/* Quick Shortcuts */}
+      {/* Quick Shortcuts (desktop only — mobile uses bottom nav + menu sheet) */}
+      {!isMobileLayout && (
       <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {[
           { tab: 'telegram' as const, label: 'Bot Telegram', icon: Bot },
@@ -560,6 +641,7 @@ export function DashboardView() {
           );
         })}
       </section>
+      )}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import * as XLSX from 'xlsx';
 import type { Budget, Category, Reminder, Transaction, Wallet } from '../types/finance';
 import { computeBudgetStatuses, computeMonthlySummary, computeNetWorth } from './financeCalc';
-import { formatDateID, formatIDR, formatMonthLabel } from './format';
+import { formatDateID, formatIDR, formatPeriodRangeLabel, isDateInPeriod } from './format';
 
 interface ReportPayload {
   monthKey: string;
+  cutoffDay?: number;
   wallets: Wallet[];
   categories: Category[];
   transactions: Transaction[];
@@ -27,9 +28,10 @@ function getTxRows(payload: ReportPayload, allMonths = false) {
   const walletMap = new Map(payload.wallets.map((w) => [w.id, w.name]));
   const catMap = new Map(payload.categories.map((c) => [c.id, c]));
 
+  const cutoffDay = payload.cutoffDay ?? 1;
   const list = allMonths
     ? payload.transactions
-    : payload.transactions.filter((t) => t.date.startsWith(payload.monthKey));
+    : payload.transactions.filter((t) => isDateInPeriod(t.date, payload.monthKey, cutoffDay));
 
   return [...list]
     .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
@@ -76,8 +78,11 @@ export function exportToCSV(payload: ReportPayload, allMonths = false) {
   ] as const;
 
   const escapeCsv = (val: unknown) => {
-    const s = String(val ?? '');
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = String(val ?? '');
+    if (typeof val === 'string' && /^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
 
   const lines = [
@@ -92,19 +97,22 @@ export function exportToCSV(payload: ReportPayload, allMonths = false) {
 }
 
 export function exportToExcel(payload: ReportPayload, allMonths = false) {
+  const cutoffDay = payload.cutoffDay ?? 1;
+  const periodLabel = formatPeriodRangeLabel(payload.monthKey, cutoffDay);
   const wb = XLSX.utils.book_new();
-  const summary = computeMonthlySummary(payload.transactions, payload.monthKey);
+  const summary = computeMonthlySummary(payload.transactions, payload.monthKey, cutoffDay);
   const nw = computeNetWorth(payload.wallets);
   const budgetStatuses = computeBudgetStatuses(
     payload.budgets,
     payload.transactions,
     payload.categories,
-    payload.monthKey
+    payload.monthKey,
+    cutoffDay
   );
 
   // Sheet 1: Ringkasan
   const summarySheet = XLSX.utils.json_to_sheet([
-    { Metrik: 'Periode Laporan', Nilai: allMonths ? 'Semua Waktu' : formatMonthLabel(payload.monthKey) },
+    { Metrik: 'Periode Laporan', Nilai: allMonths ? 'Semua Waktu' : periodLabel },
     { Metrik: 'Total Aset', Nilai: nw.totalAssets },
     { Metrik: 'Total Liabilitas (Utang)', Nilai: nw.totalLiabilities },
     { Metrik: 'Net Worth (Kekayaan Bersih)', Nilai: nw.netWorth },
@@ -153,23 +161,35 @@ export function exportToExcel(payload: ReportPayload, allMonths = false) {
   XLSX.writeFile(wb, `DompetKu-Laporan-${suffix}.xlsx`);
 }
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function exportToPrintablePDF(payload: ReportPayload, allMonths = false) {
-  const summary = computeMonthlySummary(payload.transactions, payload.monthKey);
+  const cutoffDay = payload.cutoffDay ?? 1;
+  const periodLabel = formatPeriodRangeLabel(payload.monthKey, cutoffDay);
+  const summary = computeMonthlySummary(payload.transactions, payload.monthKey, cutoffDay);
   const nw = computeNetWorth(payload.wallets);
   const budgetStatuses = computeBudgetStatuses(
     payload.budgets,
     payload.transactions,
     payload.categories,
-    payload.monthKey
+    payload.monthKey,
+    cutoffDay
   );
   const txRows = getTxRows(payload, allMonths);
-  const title = allMonths ? 'Laporan Keuangan Lengkap' : `Laporan Keuangan — ${formatMonthLabel(payload.monthKey)}`;
+  const title = allMonths ? 'Laporan Keuangan Lengkap' : `Laporan Keuangan — ${periodLabel}`;
 
   const html = `<!doctype html>
 <html lang="id">
 <head>
 <meta charset="utf-8" />
-<title>${title} | DompetKu</title>
+<title>${escapeHtml(title)} | DompetKu</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #0f172a; margin: 28px; font-size: 12px; }
   h1 { margin: 0 0 4px; font-size: 20px; color: #1d4ed8; }
@@ -188,7 +208,7 @@ export function exportToPrintablePDF(payload: ReportPayload, allMonths = false) 
 </style>
 </head>
 <body>
-  <h1>DompetKu — ${title}</h1>
+  <h1>DompetKu — ${escapeHtml(title)}</h1>
   <div class="sub">Dicetak pada ${new Date().toLocaleString('id-ID')}</div>
   <div class="grid">
     <div class="card"><div class="lbl">Net Worth</div><div class="val">${formatIDR(nw.netWorth)}</div></div>
@@ -197,17 +217,17 @@ export function exportToPrintablePDF(payload: ReportPayload, allMonths = false) 
     <div class="card"><div class="lbl">Arus Kas Bulan Ini</div><div class="val ${summary.netCashflow >= 0 ? 'pos' : 'neg'}">${formatIDR(summary.netCashflow, true)}</div></div>
   </div>
 
-  <h2>Ringkasan Budget (${formatMonthLabel(payload.monthKey)})</h2>
+  <h2>Ringkasan Budget (${escapeHtml(periodLabel)})</h2>
   <table>
     <thead><tr><th>Kategori</th><th>Sub-Kategori</th><th class="num">Batas</th><th class="num">Terpakai</th><th class="num">Status</th></tr></thead>
     <tbody>
       ${budgetStatuses
         .map(
           (b) => `<tr>
-            <td>${b.categoryName}</td>
-            <td>${b.subCategoryName ?? 'Semua'}</td>
-            <td class="num">${formatIDR(b.budget.limit)}</td>
-            <td class="num">${formatIDR(b.spent)} (${b.percent}%)</td>
+            <td>${escapeHtml(b.categoryName)}</td>
+            <td>${escapeHtml(b.subCategoryName ?? 'Semua')}</td>
+            <td class="num">${escapeHtml(formatIDR(b.budget.limit))}</td>
+            <td class="num">${escapeHtml(formatIDR(b.spent))} (${escapeHtml(b.percent)}%)</td>
             <td class="num ${b.status === 'exceeded' ? 'neg' : b.status === 'warning' ? 'warn' : 'pos'}">${b.status === 'exceeded' ? 'MELAMPAUI' : b.status === 'warning' ? 'WASPADA' : 'AMAN'}</td>
           </tr>`
         )
@@ -222,12 +242,12 @@ export function exportToPrintablePDF(payload: ReportPayload, allMonths = false) 
       ${txRows
         .map(
           (r) => `<tr>
-            <td>${formatDateID(r.Tanggal)}</td>
-            <td>${r.Tipe}</td>
-            <td>${r.Kategori}${r.SubKategori !== '-' ? ` / ${r.SubKategori}` : ''}</td>
-            <td>${r.Dompet}${r.DompetTujuan !== '-' ? ` → ${r.DompetTujuan}` : ''}</td>
-            <td>${r.Catatan}</td>
-            <td class="num">${formatIDR(r.Nominal)}</td>
+            <td>${escapeHtml(formatDateID(r.Tanggal))}</td>
+            <td>${escapeHtml(r.Tipe)}</td>
+            <td>${escapeHtml(r.Kategori)}${r.SubKategori !== '-' ? ` / ${escapeHtml(r.SubKategori)}` : ''}</td>
+            <td>${escapeHtml(r.Dompet)}${r.DompetTujuan !== '-' ? ` → ${escapeHtml(r.DompetTujuan)}` : ''}</td>
+            <td>${escapeHtml(r.Catatan)}</td>
+            <td class="num">${escapeHtml(formatIDR(r.Nominal))}</td>
           </tr>`
         )
         .join('')}

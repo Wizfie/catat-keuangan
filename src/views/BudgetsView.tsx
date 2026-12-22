@@ -2,18 +2,28 @@ import { AlertTriangle, Bot, CheckCircle2, Plus, ShieldAlert, Trash2, X } from '
 import { useMemo, useState } from 'react';
 import { IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
+import { Select, type SelectOption } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { computeBudgetStatuses } from '../utils/financeCalc';
-import { formatIDR, formatMonthLabel } from '../utils/format';
+import { formatIDR, formatPeriodRangeLabel } from '../utils/format';
 
-export function BudgetsView() {
-  const { budgets, transactions, categories, selectedMonth, isMobileLayout, addBudget, updateBudget, deleteBudget } =
-    useFinanceStore();
+export function BudgetsView({ embedded = false }: { embedded?: boolean }) {
+  const {
+    budgets,
+    transactions,
+    categories,
+    selectedMonth,
+    monthCutoffDay,
+    isMobileLayout,
+    addBudget,
+    updateBudget,
+    deleteBudget,
+  } = useFinanceStore();
 
   const statuses = useMemo(
-    () => computeBudgetStatuses(budgets, transactions, categories, selectedMonth),
-    [budgets, transactions, categories, selectedMonth]
+    () => computeBudgetStatuses(budgets, transactions, categories, selectedMonth, monthCutoffDay),
+    [budgets, transactions, categories, selectedMonth, monthCutoffDay]
   );
 
   const expenseCategories = useMemo(
@@ -29,6 +39,44 @@ export function BudgetsView() {
   const [notifyTelegram, setNotifyTelegram] = useState(true);
 
   const chosenCat = expenseCategories.find((c) => c.id === categoryId);
+
+  const categoryOptions = useMemo<SelectOption[]>(
+    () => [
+      {
+        value: 'ALL',
+        label: 'Semua Pengeluaran',
+        description: 'Total pengeluaran bulanan',
+        icon: <IconBadge name="Wallet" color="#2563eb" size="xs" />,
+      },
+      ...expenseCategories.map((c) => ({
+        value: c.id,
+        label: c.name,
+        description: `${c.subCategories.length} sub-kategori`,
+        icon: <IconBadge name={c.icon} color={c.color} size="xs" />,
+        group: 'Per Kategori',
+      })),
+    ],
+    [expenseCategories]
+  );
+
+  const subCategoryOptions = useMemo<SelectOption[]>(
+    () =>
+      chosenCat
+        ? [
+            {
+              value: '',
+              label: 'Semua Sub-Kategori',
+              description: `Mencakup seluruh ${chosenCat.name}`,
+            },
+            ...chosenCat.subCategories.map((sub) => ({
+              value: sub.id,
+              label: sub.name,
+            })),
+          ]
+        : [],
+    [chosenCat]
+  );
+
   const exceededCount = statuses.filter((s) => s.status === 'exceeded').length;
   const warningCount = statuses.filter((s) => s.status === 'warning').length;
   const safeCount = statuses.filter((s) => s.status === 'safe').length;
@@ -55,14 +103,18 @@ export function BudgetsView() {
     'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-3 sm:space-y-4">
+      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-base font-semibold tracking-tight text-zinc-950">Budget & Alert</h2>
+            {!embedded ? (
+              <h2 className="text-base font-semibold tracking-tight text-zinc-950">Budget & Alert</h2>
+            ) : (
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-950">Ringkasan Budget</h3>
+            )}
             <InfoTooltip
               align="left"
-              text={`Monitoring anggaran periode ${formatMonthLabel(selectedMonth)}. Peringatan aktif saat mencapai ambang batas dan alert otomatis saat ≥100%.`}
+              text={`Monitoring anggaran periode ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}. Peringatan aktif saat mencapai ambang batas dan alert otomatis saat ≥100%.`}
             />
           </div>
           <button
@@ -70,22 +122,22 @@ export function BudgetsView() {
             onClick={() => setShowForm((v) => !v)}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs transition hover:bg-blue-700"
           >
-            <Plus size={14} /> Tambah Budget
+            <Plus size={14} /> Budget
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2.5 border-t border-zinc-100 pt-4">
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-3">
-            <p className="text-[11px] font-medium text-zinc-500">Aman</p>
-            <p className="mt-0.5 text-xl font-semibold text-emerald-600 tabular-nums">{safeCount}</p>
+        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-3 sm:mt-4 sm:gap-2.5 sm:pt-4">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-2.5 sm:p-3">
+            <p className="text-[10px] font-medium text-zinc-500 sm:text-[11px]">Aman</p>
+            <p className="mt-0.5 text-lg font-semibold text-emerald-600 tabular-nums sm:text-xl">{safeCount}</p>
           </div>
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-3">
-            <p className="text-[11px] font-medium text-zinc-500">Waspada</p>
-            <p className="mt-0.5 text-xl font-semibold text-amber-600 tabular-nums">{warningCount}</p>
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-2.5 sm:p-3">
+            <p className="text-[10px] font-medium text-zinc-500 sm:text-[11px]">Waspada</p>
+            <p className="mt-0.5 text-lg font-semibold text-amber-600 tabular-nums sm:text-xl">{warningCount}</p>
           </div>
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-3">
-            <p className="text-[11px] font-medium text-zinc-500">Melampaui</p>
-            <p className="mt-0.5 text-xl font-semibold text-rose-600 tabular-nums">{exceededCount}</p>
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-2.5 sm:p-3">
+            <p className="text-[10px] font-medium text-zinc-500 sm:text-[11px]">Melampaui</p>
+            <p className="mt-0.5 text-lg font-semibold text-rose-600 tabular-nums sm:text-xl">{exceededCount}</p>
           </div>
         </div>
       </section>
@@ -102,34 +154,28 @@ export function BudgetsView() {
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-medium text-zinc-500">Kategori</label>
-              <select
+              <Select
                 value={categoryId}
-                onChange={(e) => {
-                  setCategoryId(e.target.value);
+                onChange={(val) => {
+                  setCategoryId(val);
                   setSubCategoryId('');
                 }}
-                className={inputCls}
-              >
-                <option value="ALL">Semua Pengeluaran (Total Bulanan)</option>
-                {expenseCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                options={categoryOptions}
+                ariaLabel="Kategori budget"
+                menuMinWidth={240}
+              />
             </div>
 
             {chosenCat && (
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-zinc-500">Sub-Kategori (Opsional)</label>
-                <select value={subCategoryId} onChange={(e) => setSubCategoryId(e.target.value)} className={inputCls}>
-                  <option value="">Semua Sub-Kategori di {chosenCat.name}</option>
-                  {chosenCat.subCategories.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {sub.name}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  value={subCategoryId}
+                  onChange={setSubCategoryId}
+                  options={subCategoryOptions}
+                  ariaLabel="Sub-kategori budget"
+                  menuMinWidth={220}
+                />
               </div>
             )}
 
@@ -179,7 +225,7 @@ export function BudgetsView() {
         </form>
       )}
 
-      <div className="space-y-2.5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-1 sm:gap-2.5 lg:grid-cols-2">
         {statuses.map((item) => {
           const barWidth = Math.min(100, item.percent);
           const barColor =
@@ -192,6 +238,7 @@ export function BudgetsView() {
           const label = item.subCategoryName
             ? `${item.categoryName} / ${item.subCategoryName}`
             : item.categoryName;
+          const shortTitle = item.subCategoryName || item.categoryName;
 
           return (
             <SwipeableRow
@@ -207,51 +254,49 @@ export function BudgetsView() {
                     : 'border-zinc-200'
               }`}
             >
-              <div className="group bg-white p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <IconBadge name={item.icon} color={item.color} size="md" />
+              <div className="group flex h-full flex-col justify-between bg-white p-3 sm:p-4">
+                <div className="flex items-start justify-between gap-1.5 sm:gap-3">
+                  <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                    <IconBadge name={item.icon} color={item.color} size={isMobileLayout ? 'sm' : 'md'} />
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="truncate text-sm font-semibold text-zinc-900">{label}</h3>
+                      <h3 className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">
+                        {isMobileLayout ? shortTitle : label}
+                      </h3>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1">
                         {item.status === 'exceeded' ? (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                            <ShieldAlert size={10} /> Melampaui
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-medium text-rose-700 sm:text-[10px]">
+                            <ShieldAlert size={9} /> Lebih
                           </span>
                         ) : item.status === 'warning' ? (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                            <AlertTriangle size={10} /> Waspada
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-medium text-amber-800 sm:text-[10px]">
+                            <AlertTriangle size={9} /> Waspada
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
-                            <CheckCircle2 size={10} /> Aman
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700 sm:text-[10px]">
+                            <CheckCircle2 size={9} /> Aman
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-zinc-500 tabular-nums">
-                        Terpakai <strong className="text-zinc-900">{formatIDR(item.spent)}</strong> /{' '}
-                        {formatIDR(item.budget.limit)}
-                      </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updateBudget(item.budget.id, { notifyTelegram: !item.budget.notifyTelegram });
-                      }}
-                      title="Toggle notifikasi Telegram"
-                      className={`rounded-md border p-1.5 transition ${
-                        item.budget.notifyTelegram
-                          ? 'border-blue-200 bg-blue-50 text-blue-600'
-                          : 'border-zinc-200 bg-white text-zinc-400'
-                      }`}
-                    >
-                      <Bot size={13} />
-                    </button>
-                    {!isMobileLayout && (
+                  {!isMobileLayout && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateBudget(item.budget.id, { notifyTelegram: !item.budget.notifyTelegram });
+                        }}
+                        title="Toggle notifikasi Telegram"
+                        className={`rounded-md border p-1.5 transition ${
+                          item.budget.notifyTelegram
+                            ? 'border-blue-200 bg-blue-50 text-blue-600'
+                            : 'border-zinc-200 bg-white text-zinc-400'
+                        }`}
+                      >
+                        <Bot size={13} />
+                      </button>
                       <button
                         type="button"
                         onClick={() => deleteBudget(item.budget.id)}
@@ -260,21 +305,25 @@ export function BudgetsView() {
                       >
                         <Trash2 size={13} />
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="mt-3">
-                  <div className="relative h-2 overflow-hidden rounded-full bg-zinc-100">
+                <div className="mt-2.5 sm:mt-3">
+                  <p className="mb-1.5 truncate text-[11px] font-medium text-zinc-900 tabular-nums sm:text-xs">
+                    {formatIDR(item.spent)}{' '}
+                    <span className="font-normal text-zinc-400">/ {formatIDR(item.budget.limit)}</span>
+                  </p>
+                  <div className="relative h-1.5 overflow-hidden rounded-full bg-zinc-100 sm:h-2">
                     <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${barWidth}%` }} />
                     <div
                       className="absolute top-0 bottom-0 w-px bg-zinc-400"
                       style={{ left: `${item.budget.alertThreshold}%` }}
                     />
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between text-xs tabular-nums">
-                    <span className="font-medium text-zinc-700">{item.percent}% terpakai</span>
-                    <span className={item.remaining < 0 ? 'font-medium text-rose-600' : 'text-zinc-500'}>
+                  <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] tabular-nums sm:text-xs">
+                    <span className="font-semibold text-zinc-700">{item.percent}%</span>
+                    <span className={`truncate ${item.remaining < 0 ? 'font-medium text-rose-600' : 'text-zinc-500'}`}>
                       {item.remaining < 0
                         ? `Lebih ${formatIDR(Math.abs(item.remaining))}`
                         : `Sisa ${formatIDR(item.remaining)}`}

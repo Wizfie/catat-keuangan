@@ -1,11 +1,25 @@
-import { Bot, Camera, Filter, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Bot,
+  Camera,
+  CreditCard,
+  Filter,
+  Layers,
+  Monitor,
+  Search,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
+import { Select, type SelectOption } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { useFinanceStore } from '../store/useFinanceStore';
 import type { Transaction, TransactionType } from '../types/finance';
-import { formatDateID, formatIDR, formatMonthLabel } from '../utils/format';
+import { formatDateID, formatIDR, formatPeriodRangeLabel, isDateInPeriod } from '../utils/format';
 
 export function TransactionsView() {
   const {
@@ -13,6 +27,7 @@ export function TransactionsView() {
     wallets,
     categories,
     selectedMonth,
+    monthCutoffDay,
     isMobileLayout,
     selectedTransactionId,
     setSelectedTransactionId,
@@ -32,7 +47,7 @@ export function TransactionsView() {
     const q = query.trim().toLowerCase();
     return transactions
       .filter((tx) => {
-        if (!showAllMonths && !tx.date.startsWith(selectedMonth)) return false;
+        if (!showAllMonths && !isDateInPeriod(tx.date, selectedMonth, monthCutoffDay)) return false;
         if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
         if (walletFilter !== 'all' && tx.walletId !== walletFilter && tx.toWalletId !== walletFilter) {
           return false;
@@ -47,7 +62,7 @@ export function TransactionsView() {
         return true;
       })
       .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
-  }, [transactions, selectedMonth, showAllMonths, typeFilter, walletFilter, sourceFilter, query, catMap]);
+  }, [transactions, selectedMonth, monthCutoffDay, showAllMonths, typeFilter, walletFilter, sourceFilter, query, catMap]);
 
   const groupedByDate = useMemo(() => {
     const groups = new Map<string, Transaction[]>();
@@ -69,8 +84,39 @@ export function TransactionsView() {
     return { inc, exp };
   }, [filtered]);
 
-  const selectCls =
-    'h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 shadow-2xs outline-none focus:border-blue-600';
+  const typeOptions: SelectOption<'all' | TransactionType>[] = [
+    { value: 'all', label: 'Semua Tipe', icon: <Layers size={13} className="text-zinc-500" /> },
+    { value: 'expense', label: 'Pengeluaran', icon: <TrendingDown size={13} className="text-rose-600" /> },
+    { value: 'income', label: 'Pemasukan', icon: <TrendingUp size={13} className="text-emerald-600" /> },
+    { value: 'transfer', label: 'Transfer', icon: <ArrowLeftRight size={13} className="text-blue-600" /> },
+    { value: 'debt_payment', label: 'Bayar Utang', icon: <CreditCard size={13} className="text-amber-600" /> },
+  ];
+
+  const walletOptions = useMemo<SelectOption[]>(() => {
+    const ordered = [...wallets].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'asset' ? -1 : 1));
+    return [
+      { value: 'all', label: 'Semua Dompet', icon: <Wallet size={13} className="text-zinc-500" /> },
+      ...ordered.map((w) => ({
+        value: w.id,
+        label: w.name,
+        trailing: (
+          <span className={w.kind === 'liability' ? 'text-rose-600' : 'text-zinc-500'}>
+            {w.kind === 'liability' ? '-' : ''}
+            {formatIDR(w.balance)}
+          </span>
+        ),
+        icon: <IconBadge name={w.icon} color={w.color} size="xs" />,
+        group: w.kind === 'asset' ? 'Aset' : 'Liabilitas',
+      })),
+    ];
+  }, [wallets]);
+
+  const sourceOptions: SelectOption<'all' | 'web' | 'telegram' | 'receipt'>[] = [
+    { value: 'all', label: 'Semua Sumber', icon: <Filter size={13} className="text-zinc-500" /> },
+    { value: 'web', label: 'Web / Mobile', icon: <Monitor size={13} className="text-zinc-600" /> },
+    { value: 'telegram', label: 'Bot Telegram', icon: <Bot size={13} className="text-blue-600" /> },
+    { value: 'receipt', label: 'Scan Struk', icon: <Camera size={13} className="text-blue-600" /> },
+  ];
 
   return (
     <div className="space-y-4">
@@ -84,7 +130,7 @@ export function TransactionsView() {
               )}
             </div>
             <p className="text-xs text-zinc-500">
-              {showAllMonths ? 'Semua periode' : formatMonthLabel(selectedMonth)} · {filtered.length} catatan
+              {showAllMonths ? 'Semua periode' : formatPeriodRangeLabel(selectedMonth, monthCutoffDay)} · {filtered.length} catatan
             </p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-600">
@@ -113,37 +159,38 @@ export function TransactionsView() {
           <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500">
             <Filter size={12} /> Filter:
           </span>
-          <select
+          <Select
+            size="sm"
+            fullWidth={false}
+            minWidthClass="min-w-[132px]"
+            menuMinWidth={176}
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'all' | TransactionType)}
-            className={selectCls}
-          >
-            <option value="all">Semua Tipe</option>
-            <option value="expense">Pengeluaran</option>
-            <option value="income">Pemasukan</option>
-            <option value="transfer">Transfer</option>
-            <option value="debt_payment">Bayar Utang</option>
-          </select>
+            onChange={setTypeFilter}
+            options={typeOptions}
+            ariaLabel="Filter tipe transaksi"
+          />
 
-          <select value={walletFilter} onChange={(e) => setWalletFilter(e.target.value)} className={selectCls}>
-            <option value="all">Semua Dompet</option>
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
+          <Select
+            size="sm"
+            fullWidth={false}
+            minWidthClass="min-w-[144px]"
+            menuMinWidth={240}
+            value={walletFilter}
+            onChange={setWalletFilter}
+            options={walletOptions}
+            ariaLabel="Filter dompet"
+          />
 
-          <select
+          <Select
+            size="sm"
+            fullWidth={false}
+            minWidthClass="min-w-[138px]"
+            menuMinWidth={184}
             value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value as 'all' | 'web' | 'telegram' | 'receipt')}
-            className={selectCls}
-          >
-            <option value="all">Semua Sumber</option>
-            <option value="web">Web / Mobile</option>
-            <option value="telegram">Bot Telegram</option>
-            <option value="receipt">Scan Struk</option>
-          </select>
+            onChange={setSourceFilter}
+            options={sourceOptions}
+            ariaLabel="Filter sumber transaksi"
+          />
         </div>
 
         <div className="flex items-center justify-between rounded-lg border border-zinc-100 bg-zinc-50/70 px-3 py-2 text-xs text-zinc-600">

@@ -10,6 +10,10 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     rollupOptions: {
+      input: {
+        main: 'index.html',
+        thermal: 'thermal.html',
+      },
       output: {
         manualChunks: {
           charts: ['recharts'],

@@ -1,6 +1,7 @@
-import { Bell, BellRing, Bot, CheckCircle2, Plus, Send, Trash2, X } from 'lucide-react';
+import { Bell, BellRing, Bot, CalendarClock, CheckCircle2, CreditCard, Plus, Receipt, Send, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
+import { Select, type SelectOption } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { sendTelegramDirectMessage, triggerBrowserNotification } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
@@ -73,6 +74,33 @@ export function RemindersView() {
     setTestMsg(res.message);
   };
 
+  const reminderTypeOptions: SelectOption<ReminderType>[] = [
+    {
+      value: 'daily_log',
+      label: 'Pengingat Catat Harian',
+      description: 'Setiap hari pada jam pilihan',
+      icon: <CalendarClock size={14} className="text-blue-600" />,
+    },
+    {
+      value: 'bill',
+      label: 'Tagihan Bulanan',
+      description: 'Berulang tiap tanggal tertentu',
+      icon: <Receipt size={14} className="text-amber-600" />,
+    },
+    {
+      value: 'debt_due',
+      label: 'Jatuh Tempo Liabilitas',
+      description: 'Bayar kartu kredit, pinjaman, cicilan',
+      icon: <CreditCard size={14} className="text-rose-600" />,
+    },
+    {
+      value: 'custom',
+      label: 'Lainnya',
+      description: 'Pengingat jadwal kustom',
+      icon: <BellRing size={14} className="text-zinc-500" />,
+    },
+  ];
+
   const inputCls =
     'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
 
@@ -130,12 +158,13 @@ export function RemindersView() {
               placeholder="Judul (misal: Catat harian / Bayar Listrik)"
               className={inputCls}
             />
-            <select value={type} onChange={(e) => setType(e.target.value as ReminderType)} className={inputCls}>
-              <option value="daily_log">Pengingat Catat Harian</option>
-              <option value="bill">Tagihan Bulanan</option>
-              <option value="debt_due">Jatuh Tempo Liabilitas</option>
-              <option value="custom">Lainnya</option>
-            </select>
+            <Select
+              value={type}
+              onChange={setType}
+              options={reminderTypeOptions}
+              ariaLabel="Jenis pengingat"
+              menuMinWidth={250}
+            />
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jam</label>

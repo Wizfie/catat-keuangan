@@ -72,6 +72,9 @@ export function matchCategoryByText(
   // Smart Indonesian keyword fallback
   const expenseKeywords: Record<string, [string, string?]> = {
     kopi: ['cat_food', 'sub_food_coffee'],
+    coffee: ['cat_food', 'sub_food_coffee'],
+    fore: ['cat_food', 'sub_food_coffee'],
+    tuku: ['cat_food', 'sub_food_coffee'],
     starbucks: ['cat_food', 'sub_food_coffee'],
     kenangan: ['cat_food', 'sub_food_coffee'],
     makan: ['cat_food', 'sub_food_daily'],
@@ -89,6 +92,10 @@ export function matchCategoryByText(
     grab: ['cat_transport', 'sub_tr_ojol'],
     listrik: ['cat_bills', 'sub_bill_pln'],
     pln: ['cat_bills', 'sub_bill_pln'],
+    aetra: ['cat_bills', 'sub_bill_water'],
+    palyja: ['cat_bills', 'sub_bill_water'],
+    pdam: ['cat_bills', 'sub_bill_water'],
+    tirta: ['cat_bills', 'sub_bill_water'],
     wifi: ['cat_bills', 'sub_bill_inet'],
     pulsa: ['cat_bills', 'sub_bill_inet'],
     shopee: ['cat_shopping', 'sub_shop_home'],

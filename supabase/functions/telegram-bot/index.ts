@@ -1,20 +1,58 @@
-// Supabase Edge Function: Telegram Bot Webhook + Receipt Image/PDF Reader (Gemini Interactions API)
-// Deploy: supabase functions deploy telegram-bot --no-verify-jwt
-// Required Secrets:
-//   TELEGRAM_BOT_TOKEN
-//   TELEGRAM_WEBHOOK_SECRET (optional but recommended)
-//   GEMINI_API_KEY (for reading receipt photos & PDF files via gemini-4-hydrogen)
-//   SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY (auto-provided in Supabase Edge Functions)
+// Supabase Edge Function: DompetKu Telegram Bot Webhook
+// Features:
+//   - Natural chat parsing (default expense, masuk/dapat/+, tf/transfer/->, bayar utang)
+//   - Slash commands: /hari, /minggu, /budget, /saldo, /networth, /batal, /link, /help
+//   - Interactive inline buttons: [↩️ Batal] [💳 Dompet] [🏷️ Kategori] (callback_query)
+//   - Automatic budget alerts on text & screenshot expenses
+//   - Screenshot / Image OCR:
+//       1) Gemini AI (if GEMINI_API_KEY is set)
+//       2) OCR.space Engine 2 non-AI fallback (if OCR_SPACE_API_KEY is set)
+//
+// Deploy: verify_jwt = false (Telegram webhook authenticates via TELEGRAM_WEBHOOK_SECRET)
+// Secrets:
+//   TELEGRAM_BOT_TOKEN (required)
+//   TELEGRAM_WEBHOOK_SECRET (optional, recommended)
+//   OCR_SPACE_API_KEY (optional, free non-AI OCR 25k/mo at ocr.space)
+//   GEMINI_API_KEY (optional, AI structured receipt parsing)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 
-const TELEGRAM_BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') ?? '';
-const TELEGRAM_WEBHOOK_SECRET = Deno.env.get('TELEGRAM_WEBHOOK_SECRET') ?? '';
-const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY') ?? '';
+const TELEGRAM_BOT_TOKEN = (Deno.env.get('TELEGRAM_BOT_TOKEN') ?? '').trim();
+const TELEGRAM_WEBHOOK_SECRET = (Deno.env.get('TELEGRAM_WEBHOOK_SECRET') ?? '').trim();
+const ALLOWED_CHAT_IDS = new Set(
+  (Deno.env.get('ALLOWED_TELEGRAM_CHAT_IDS') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^-?\d+$/.test(s))
+);
+const GEMINI_API_KEY = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
+const OCR_SPACE_API_KEY = (Deno.env.get('OCR_SPACE_API_KEY') ?? '').trim();
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+interface SubCategoryRow { id: string; name: string; }
+interface WalletRow { id: string; user_id: string; name: string; kind: 'asset' | 'liability'; sub_type: string; balance: number | string; archived: boolean; }
+interface CategoryRow { id: string; name: string; type: 'expense' | 'income'; sub_categories: SubCategoryRow[] | null; }
+interface BudgetRow { id: string; category_id: string; sub_category_id: string | null; month_key: string; limit_amount: number | string; alert_threshold: number | string; notify_telegram: boolean; }
+interface TxRow { id: string; user_id: string; type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number | string; wallet_id: string; to_wallet_id: string | null; category_id: string | null; sub_category_id: string | null; tx_date: string; tx_time: string; note: string; merchant: string | null; source: string; }
+interface ReceiptParsed {
+  merchant: string;
+  total_amount: number;
+  date?: string;
+  time?: string;
+  transaction_type: 'expense' | 'income';
+  category_hint?: string;
+  payment_method?: string;
+  items?: Array<{ name: string; qty: number; price: number }>;
+  summary_note?: string;
+  engineLabel: string;
+}
+
+type InlineButton = { text: string; callback_data: string };
+type InlineMarkup = { inline_keyboard: InlineButton[][] };
+type ReplyMarkup = InlineMarkup | { force_reply: true; selective?: boolean; input_field_placeholder?: string };
 
 const RECEIPT_SCHEMA = {
   type: 'object',
@@ -26,185 +64,726 @@ const RECEIPT_SCHEMA = {
     transaction_type: { type: 'string', enum: ['expense', 'income'] },
     category_hint: { type: 'string' },
     payment_method: { type: 'string' },
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          qty: { type: 'number' },
-          price: { type: 'integer' },
-        },
-        required: ['name', 'qty', 'price'],
-      },
-    },
+    items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, price: { type: 'integer' } }, required: ['name', 'qty', 'price'] } },
     summary_note: { type: 'string' },
   },
   required: ['merchant', 'total_amount', 'transaction_type', 'summary_note'],
 };
 
-function formatIDR(val: number): string {
-  return `Rp ${Math.round(val).toLocaleString('id-ID')}`;
+const KEYWORD_MAP: Array<{ words: string[]; subHints: string[]; catHints: string[]; type: 'expense' | 'income' }> = [
+  { words: ['kopi', 'coffee', 'latte', 'es teh', 'boba', 'matcha', 'jajan', 'snack', 'roti', 'kue', 'starbucks', 'fore', 'kenangan', 'tuku'], subHints: ['kopi', 'jajan'], catHints: ['makanan'], type: 'expense' },
+  { words: ['makan', 'sarapan', 'lunch', 'dinner', 'nasi', 'mie', 'bakso', 'soto', 'ayam', 'warteg', 'gofood', 'grabfood', 'shopeefood'], subHints: ['makan harian', 'makan'], catHints: ['makanan'], type: 'expense' },
+  { words: ['indomaret', 'alfamart', 'supermarket', 'sayur', 'belanja dapur', 'beras', 'galon', 'telur', 'grocer'], subHints: ['dapur'], catHints: ['makanan'], type: 'expense' },
+  { words: ['bensin', 'pertamax', 'pertalite', 'shell', 'spbu', 'parkir', 'tol'], subHints: ['bensin', 'parkir'], catHints: ['transport'], type: 'expense' },
+  { words: ['ojol', 'gojek', 'goride', 'gocar', 'grab', 'maxim', 'taksi', 'bluebird'], subHints: ['ojol', 'taksi'], catHints: ['transport'], type: 'expense' },
+  { words: ['krl', 'mrt', 'lrt', 'transjakarta', 'tj', 'kereta', 'bus', 'jaklingko'], subHints: ['krl', 'transjakarta'], catHints: ['transport'], type: 'expense' },
+  { words: ['servis', 'oli', 'bengkel', 'cuci motor', 'cuci mobil', 'ban'], subHints: ['servis'], catHints: ['transport'], type: 'expense' },
+  { words: ['listrik', 'pln', 'token'], subHints: ['listrik', 'pln'], catHints: ['tagihan'], type: 'expense' },
+  { words: ['wifi', 'indihome', 'biznet', 'internet', 'pulsa', 'paket data', 'kuota', 'telkomsel', 'xl', 'indosat'], subHints: ['internet', 'pulsa'], catHints: ['tagihan'], type: 'expense' },
+  { words: ['pdam', 'aetra', 'palyja', 'tirta', 'pam jaya', 'air', 'ipl'], subHints: ['pdam', 'air', 'ipl'], catHints: ['tagihan'], type: 'expense' },
+  { words: ['netflix', 'spotify', 'youtube', 'icloud', 'chatgpt', 'langganan', 'subs'], subHints: ['langganan'], catHints: ['tagihan'], type: 'expense' },
+  { words: ['obat', 'apotek', 'kimia farma', 'k24', 'vitamin', 'paracetamol'], subHints: ['obat', 'apotek'], catHints: ['kesehatan'], type: 'expense' },
+  { words: ['dokter', 'klinik', 'rs', 'rumah sakit', 'gigi', 'lab'], subHints: ['dokter', 'klinik'], catHints: ['kesehatan'], type: 'expense' },
+  { words: ['bpjs', 'asuransi'], subHints: ['bpjs', 'asuransi'], catHints: ['kesehatan'], type: 'expense' },
+  { words: ['baju', 'celana', 'sepatu', 'kaos', 'fashion', 'uniqlo'], subHints: ['pakaian'], catHints: ['belanja'], type: 'expense' },
+  { words: ['nonton', 'bioskop', 'xxi', 'cgv', 'tiket', 'wisata', 'liburan', 'hotel'], subHints: ['nonton', 'wisata'], catHints: ['hiburan'], type: 'expense' },
+  { words: ['gym', 'olahraga', 'futsal', 'badminton', 'lari', 'hobi', 'game', 'steam'], subHints: ['hobi', 'olahraga'], catHints: ['hiburan'], type: 'expense' },
+  { words: ['donasi', 'sedekah', 'zakat', 'infak', 'hadiah', 'kado'], subHints: ['hadiah', 'donasi'], catHints: ['hiburan'], type: 'expense' },
+  { words: ['ortu', 'orang tua', 'ibu', 'ayah', 'mama', 'papa', 'keluarga'], subHints: ['orang tua'], catHints: ['keluarga'], type: 'expense' },
+  { words: ['buku', 'kursus', 'kelas', 'udemy', 'sekolah', 'kuliah'], subHints: ['kursus', 'buku'], catHints: ['keluarga'], type: 'expense' },
+  { words: ['gaji', 'salary', 'payroll'], subHints: ['gaji'], catHints: ['gaji'], type: 'income' },
+  { words: ['bonus', 'thr'], subHints: ['bonus', 'thr'], catHints: ['gaji'], type: 'income' },
+  { words: ['tunjangan'], subHints: ['tunjangan'], catHints: ['gaji'], type: 'income' },
+  { words: ['freelance', 'proyek', 'project', 'fee', 'komisi', 'klien'], subHints: ['freelance', 'proyek'], catHints: ['usaha', 'freelance'], type: 'income' },
+  { words: ['jualan', 'omzet', 'penjualan'], subHints: ['penjualan'], catHints: ['usaha'], type: 'income' },
+  { words: ['dividen', 'kupon'], subHints: ['dividen'], catHints: ['investasi'], type: 'income' },
+  { words: ['bunga', 'yield', 'return'], subHints: ['bunga'], catHints: ['investasi'], type: 'income' },
+  { words: ['cashback', 'refund', 'reimburse'], subHints: ['cashback'], catHints: ['investasi'], type: 'income' },
+];
+
+const MONTH_MAP: Record<string, string> = {
+  jan: '01', januari: '01', january: '01',
+  feb: '02', februari: '02', february: '02',
+  mar: '03', maret: '03', march: '03',
+  apr: '04', april: '04',
+  mei: '05', may: '05',
+  jun: '06', juni: '06', june: '06',
+  jul: '07', juli: '07', july: '07',
+  agu: '08', agustus: '08', aug: '08', august: '08',
+  sep: '09', sept: '09', september: '09',
+  okt: '10', oktober: '10', oct: '10', october: '10',
+  nov: '11', november: '11',
+  des: '12', desember: '12', dec: '12', december: '12',
+};
+
+const BOILERPLATE_LINE_RE =
+  /^(pembayaran|transaksi|transfer|status|berhasil|sukses|success|completed|detail|rincian|bukti|resi|struk|no\.?\s*ref|id\s*transaksi|tanggal|waktu|metode|sumber|rp\.?\s*[\d.,]+|\d{1,2}[:.]\d{2}|wib|wita|wit|selesai|terima kasih|m-transfer|qris|halo|hai)/i;
+
+const STATUS_BAR_LINE_RE =
+  /^(?:[•·|lI\s]*\d{1,2}[:.]\d{2}\s*)?(?:(?:5G|4G\+?|LTE|3G|H\+?|E|VoLTE|Wi-?Fi)\b[\s\d%•·|]*){1,}$|^(?:[•·|]+\s*)+$|^\d{1,3}\s*%$/i;
+
+function isNoiseMerchantLine(line: string): boolean {
+  const cleaned = line.trim();
+  if (cleaned.length < 3 || cleaned.length > 48) return true;
+  if (BOILERPLATE_LINE_RE.test(cleaned)) return true;
+  if (STATUS_BAR_LINE_RE.test(cleaned)) return true;
+  if (/^[\d\s.,:/%|-]+$/.test(cleaned)) return true;
+  if (/^(?:5G|4G\+?|LTE|3G|WIFI|VOLTE|TELKOMSEL|INDOSAT|XL|TRI|SMARTFREN)[\s\d%•·|]*$/i.test(cleaned)) return true;
+  return false;
 }
 
-async function sendTelegram(chatId: number, text: string) {
-  await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' }),
+const NOISE_AMOUNT_LINE_RE = /\b(saldo|kembalian|kembali|tunai|cash|limit|diskon|hemat|poin|cashback\s*diperoleh|biaya\s*admin|admin)\b/i;
+
+function getWibNow(): Date { return new Date(Date.now() + 7 * 60 * 60 * 1000); }
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const DAY_NAMES = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+function formatDateID(isoDate: string): string { const [y, m, d] = isoDate.split('-').map(Number); return (!y || !m || !d) ? isoDate : `${d} ${MONTH_NAMES[m - 1] ?? ''} ${y}`; }
+function formatMonthID(monthKey: string): string { const [y, m] = monthKey.split('-').map(Number); return (!y || !m) ? monthKey : `${MONTH_NAMES[m - 1] ?? ''} ${y}`; }
+function formatIDR(val: number): string { return `Rp ${Math.round(val).toLocaleString('id-ID')}`; }
+function escHtml(text: string): string { return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function shortLabel(text: string, max = 14): string { return text.length > max ? `${text.slice(0, max - 1)}…` : text; }
+function safeCallback(data: string): string | null { return new TextEncoder().encode(data).length <= 64 ? data : null; }
+function genTxId(): string { return `tx_${Date.now().toString(36)}${Math.floor(Math.random() * 100).toString(36)}`; }
+
+async function tgCall(method: string, body: Record<string, unknown>) {
+  if (!TELEGRAM_BOT_TOKEN) { console.error(`tgCall(${method}): TELEGRAM_BOT_TOKEN is empty`); return null; }
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
+  if (!res.ok) { console.error(`Telegram API ${method} failed (${res.status}): ${await res.text().catch(() => '')}`); return null; }
+  return res.json().catch(() => null);
+}
+function sendTelegram(chatId: number, text: string, replyMarkup?: ReplyMarkup) {
+  const payload: Record<string, unknown> = { chat_id: chatId, text, parse_mode: 'HTML' };
+  if (replyMarkup) {
+    if ('inline_keyboard' in replyMarkup) {
+      if (replyMarkup.inline_keyboard.length > 0) payload.reply_markup = replyMarkup;
+    } else {
+      payload.reply_markup = replyMarkup;
+    }
+  }
+  return tgCall('sendMessage', payload);
+}
+function editTelegram(chatId: number, messageId: number, text: string, replyMarkup?: InlineMarkup) {
+  const payload: Record<string, unknown> = { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML' };
+  if (replyMarkup) payload.reply_markup = replyMarkup;
+  return tgCall('editMessageText', payload);
+}
+function answerCallback(callbackId: string, text?: string, showAlert = false) {
+  return tgCall('answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text, show_alert: showAlert } : {}) });
 }
 
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+function computeWalletDeltas(wallets: WalletRow[], tx: Pick<TxRow, 'type' | 'amount' | 'wallet_id' | 'to_wallet_id'>, direction: 1 | -1) {
+  const amount = Math.round(Number(tx.amount) || 0) * direction;
+  const updates: Array<{ id: string; balance: number }> = [];
+  for (const w of wallets) {
+    const bal = Number(w.balance) || 0;
+    if (tx.type === 'income' && w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : Math.max(0, bal + amount) });
+    else if (tx.type === 'expense' && w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal + amount) : Math.max(0, bal - amount) });
+    else if (tx.type === 'transfer') {
+      if (w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal + amount) : Math.max(0, bal - amount) });
+      else if (w.id === tx.to_wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : Math.max(0, bal + amount) });
+    } else if (tx.type === 'debt_payment') {
+      if (w.id === tx.wallet_id || w.id === tx.to_wallet_id) updates.push({ id: w.id, balance: Math.max(0, bal - amount) });
+    }
   }
-  return btoa(binary);
+  return updates;
+}
+async function applyWalletUpdates(updates: Array<{ id: string; balance: number }>, nowIso: string) {
+  for (const u of updates) await supabase.from('wallets').update({ balance: u.balance, updated_at: nowIso }).eq('id', u.id);
 }
 
-async function downloadTelegramFile(fileId: string): Promise<{ base64: string; filePath: string }> {
-  const metaRes = await fetch(
-    `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`
-  );
-  const meta = (await metaRes.json()) as { ok: boolean; result?: { file_path: string } };
-  if (!meta.ok || !meta.result?.file_path) {
-    throw new Error('Gagal mengambil metadata file dari Telegram.');
-  }
-  const filePath = meta.result.file_path;
-  const binRes = await fetch(`https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`);
-  if (!binRes.ok) throw new Error('Gagal mengunduh file struk dari Telegram.');
-  const buf = await binRes.arrayBuffer();
-  return { base64: arrayBufferToBase64(buf), filePath };
+function parseUnitToken(numRaw: string, unitRaw?: string): number {
+  const unit = (unitRaw ?? '').toLowerCase();
+  const cleaned = numRaw.trim();
+  if (unit === 'jt' || unit === 'juta') return Math.round(Number(cleaned.replace(',', '.')) * 1_000_000);
+  if (unit === 'k' || unit === 'rb' || unit === 'ribu') return Math.round(Number(cleaned.replace(',', '.')) * 1_000);
+  if (/^\d{1,3}(?:[.,]\d{3})+$/.test(cleaned)) return Math.round(Number(cleaned.replace(/[.,]/g, '')));
+  return Math.round(Number(cleaned.replace(',', '.')));
 }
 
-async function extractReceiptWithGemini(
-  base64: string,
-  mimeType: string,
-  categoryNames: string[],
-  caption = ''
-) {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY belum dikonfigurasi di server Edge Function.');
+function extractAmountsAndCleanText(raw: string): { total: number; cleaned: string } {
+  const exprMatch = raw.trim().match(/^(\d+(?:[.,]\d+)?(?:jt|juta|k|rb|ribu)?(?:[+-]\d+(?:[.,]\d+)?(?:jt|juta|k|rb|ribu)?)+)(?:\s+(.*))?$/i);
+  if (exprMatch) {
+    const parts = exprMatch[1].match(/[+-]?\d+(?:[.,]\d+)?(?:jt|juta|k|rb|ribu)?/gi) ?? [];
+    let total = 0;
+    for (const part of parts) {
+      const sign = part.startsWith('-') ? -1 : 1;
+      const m = part.replace(/^[+-]/, '').match(/^(\d+(?:[.,]\d+)?)(jt|juta|k|rb|ribu)?$/i);
+      if (m) total += sign * parseUnitToken(m[1], m[2]);
+    }
+    if (total > 0) return { total, cleaned: (exprMatch[2] ?? '').trim() };
+  }
+  const tokens: Array<{ start: number; end: number; value: number; hasUnit: boolean }> = [];
+  const tokenRe = /(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(jt|juta|k|rb|ribu)?\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(raw)) !== null) {
+    if (/[a-zA-Z]/.test(raw[m.index - 1] ?? ' ')) continue;
+    const value = parseUnitToken(m[1], m[2]);
+    if (!Number.isFinite(value) || value <= 0) continue;
+    tokens.push({ start: m.index, end: m.index + m[0].length, value, hasUnit: Boolean(m[2]) || m[0].toLowerCase().startsWith('rp') || /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) });
+  }
+  const significant = tokens.filter((t) => t.hasUnit || t.value >= 100);
+  const chosen = significant.length > 0 ? significant : tokens;
+  if (chosen.length === 0) return { total: 0, cleaned: raw.trim() };
+  const total = chosen.reduce((sum, t) => sum + t.value, 0);
+  let cleaned = ''; let cursor = 0;
+  for (const t of chosen) { cleaned += raw.slice(cursor, t.start) + ' '; cursor = t.end; }
+  cleaned += raw.slice(cursor);
+  return { total, cleaned: cleaned.replace(/\s*\+\s*/g, ', ').replace(/^[,.\s]+|[,.\s]+$/g, '').replace(/\s{2,}/g, ' ').trim() };
+}
+
+function walletSearchTerms(w: WalletRow): string[] {
+  const lower = w.name.toLowerCase();
+  const terms = new Set<string>([lower, lower.replace(/\s+/g, '')]);
+  const stopWords = new Set(['bank', 'dompet', 'kartu', 'kredit', 'reksa', 'dana', 'rekening', 'e-wallet', 'ewallet', 'tabungan']);
+  for (const part of lower.split(/[\s\-/]+/)) if (part.length >= 2 && !stopWords.has(part)) terms.add(part);
+  if (w.sub_type === 'cash') { terms.add('tunai'); terms.add('cash'); }
+  if (w.sub_type === 'credit_card') { terms.add('cc'); terms.add('kartu kredit'); }
+  if (w.sub_type === 'installment') { terms.add('cicilan'); terms.add('paylater'); }
+  if (w.sub_type === 'loan') { terms.add('pinjaman'); terms.add('utang'); }
+  return Array.from(terms).sort((a, b) => b.length - a.length);
+}
+
+function findWalletMatches(text: string, wallets: WalletRow[]): Array<{ wallet: WalletRow; pos: number; matched: string }> {
+  const lower = text.toLowerCase();
+  const matches: Array<{ wallet: WalletRow; pos: number; matched: string }> = [];
+  const usedIds = new Set<string>();
+  for (const tag of lower.match(/#[a-z0-9_]+/g) ?? []) {
+    const clean = tag.slice(1);
+    for (const w of wallets) {
+      if (usedIds.has(w.id)) continue;
+      if (walletSearchTerms(w).some((t) => t === clean || (clean.length >= 3 && t.includes(clean)))) {
+        matches.push({ wallet: w, pos: lower.indexOf(tag), matched: tag }); usedIds.add(w.id); break;
+      }
+    }
+  }
+  for (const w of wallets) {
+    if (usedIds.has(w.id)) continue;
+    for (const term of walletSearchTerms(w)) {
+      const m = new RegExp(`(?:^|[^a-z0-9])(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?:$|[^a-z0-9])`, 'i').exec(lower);
+      if (m) { matches.push({ wallet: w, pos: m.index + (m[0].length - m[1].length), matched: m[1] }); usedIds.add(w.id); break; }
+    }
+  }
+  return matches.sort((a, b) => a.pos - b.pos);
+}
+
+function stripMatchedWord(text: string, matched: string): string {
+  return text.replace(new RegExp(`(^|\\s)${matched.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'i'), ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+function matchCategoryAndSub(text: string, txType: 'expense' | 'income', categories: CategoryRow[]) {
+  const lower = text.toLowerCase();
+  const pool = categories.filter((c) => c.type === txType);
+  if (pool.length === 0) return {};
+  for (const cat of pool) {
+    for (const sub of Array.isArray(cat.sub_categories) ? cat.sub_categories : []) {
+      const words = sub.name.toLowerCase().split(/[\s/&]+/).filter((w) => w.length >= 3);
+      if (lower.includes(sub.name.toLowerCase()) || words.some((w) => lower.includes(w))) return { category: cat, subCategory: sub };
+    }
+  }
+  for (const rule of KEYWORD_MAP) {
+    if (rule.type !== txType) continue;
+    if (rule.words.some((w) => new RegExp(`(?:^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`, 'i').test(lower))) {
+      const cat = pool.find((c) => rule.catHints.some((h) => c.name.toLowerCase().includes(h))) ?? pool[0];
+      const sub = (Array.isArray(cat.sub_categories) ? cat.sub_categories : []).find((s) => rule.subHints.some((h) => s.name.toLowerCase().includes(h)));
+      return { category: cat, subCategory: sub };
+    }
+  }
+  for (const cat of pool) {
+    const firstWord = cat.name.toLowerCase().split(/[\s&/]+/)[0];
+    if (firstWord && firstWord.length >= 3 && lower.includes(firstWord)) return { category: cat };
+  }
+  return { category: pool[0] };
+}
+
+function capitalize(str: string): string { const s = str.trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+
+interface ParsedTx { type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number; wallet: WalletRow; toWallet?: WalletRow; category?: CategoryRow; subCategory?: SubCategoryRow; note: string; }
+
+function parseNaturalMessage(rawText: string, wallets: WalletRow[], categories: CategoryRow[]): { ok: true; data: ParsedTx } | { ok: false } {
+  const text = rawText.trim();
+  if (!text || wallets.length === 0) return { ok: false };
+  const defaultAsset = wallets.find((w) => w.kind === 'asset') ?? wallets[0];
+  const lower = text.toLowerCase();
+
+  if (/^(tf|transfer)\b/i.test(text) || text.includes('->') || text.includes('=>')) {
+    const { total, cleaned } = extractAmountsAndCleanText(text.replace(/^(tf|transfer)\b/i, '').trim());
+    if (total <= 0) return { ok: false };
+    let fromWallet: WalletRow | undefined; let toWallet: WalletRow | undefined;
+    const arrowSplit = cleaned.split(/\s*(?:->|=>|\bke\b)\s*/i);
+    if (arrowSplit.length >= 2) {
+      fromWallet = findWalletMatches(arrowSplit[0], wallets)[0]?.wallet;
+      toWallet = findWalletMatches(arrowSplit[1], wallets)[0]?.wallet;
+    }
+    if (!fromWallet || !toWallet) {
+      const all = findWalletMatches(cleaned, wallets);
+      fromWallet = fromWallet ?? all[0]?.wallet;
+      toWallet = toWallet ?? all.find((m) => m.wallet.id !== fromWallet?.id)?.wallet;
+    }
+    if (fromWallet && toWallet && fromWallet.id !== toWallet.id) {
+      const isDebt = toWallet.kind === 'liability' && fromWallet.kind === 'asset';
+      return { ok: true, data: { type: isDebt ? 'debt_payment' : 'transfer', amount: total, wallet: fromWallet, toWallet, note: isDebt ? `Bayar ${toWallet.name}` : `Transfer ke ${toWallet.name}` } };
+    }
+    return { ok: false };
   }
 
-  const isPdf = mimeType === 'application/pdf';
-  const mediaPart = isPdf
-    ? { type: 'document', data: base64, mime_type: 'application/pdf' }
-    : { type: 'image', data: base64, mime_type: mimeType };
+  if (/^bayar\b/i.test(text)) {
+    const { total, cleaned } = extractAmountsAndCleanText(text.replace(/^bayar\b/i, '').trim());
+    if (total > 0) {
+      const matches = findWalletMatches(cleaned, wallets);
+      const liab = matches.find((m) => m.wallet.kind === 'liability');
+      if (liab) {
+        const asset = matches.find((m) => m.wallet.kind === 'asset') ?? { wallet: defaultAsset };
+        if (asset.wallet.id !== liab.wallet.id) return { ok: true, data: { type: 'debt_payment', amount: total, wallet: asset.wallet, toWallet: liab.wallet, note: `Bayar ${liab.wallet.name}` } };
+      }
+    }
+  }
 
+  let txType: 'expense' | 'income' = 'expense'; let body = text;
+  if (text.startsWith('+')) { txType = 'income'; body = text.slice(1).trim(); }
+  else if (text.startsWith('-')) { txType = 'expense'; body = text.slice(1).trim(); }
+  else if (/^(masuk|dapat|dpt|terima|income|in)\b/i.test(text)) { txType = 'income'; body = text.replace(/^(masuk|dapat|dpt|terima|income|in)\b/i, '').trim(); }
+  else if (/^(keluar|beli|out)\b/i.test(text)) { txType = 'expense'; body = text.replace(/^(keluar|beli|out)\b/i, '').trim(); }
+  else if (/\b(gaji|thr|dividen)\b/i.test(lower)) { txType = 'income'; }
+
+  const { total, cleaned } = extractAmountsAndCleanText(body);
+  if (total <= 0) return { ok: false };
+  const walletMatches = findWalletMatches(cleaned, wallets);
+  const chosenWallet = walletMatches[0]?.wallet ?? defaultAsset;
+  let note = walletMatches[0] ? stripMatchedWord(cleaned, walletMatches[0].matched) : cleaned;
+  note = note.replace(/\b(dari|pakai|via|di|ke)\s*$/i, '').trim();
+  const { category, subCategory } = matchCategoryAndSub(note || cleaned, txType, categories);
+  if (!note) note = subCategory?.name ?? category?.name ?? (txType === 'income' ? 'Pemasukan' : 'Pengeluaran');
+  return { ok: true, data: { type: txType, amount: total, wallet: chosenWallet, category, subCategory, note: capitalize(note) } };
+}
+
+// =============================================================================
+// Non-AI Indonesian Screenshot Text Parser (for OCR.space output)
+// =============================================================================
+
+function parseIdrNumber(raw: string): number {
+  const clean = raw.trim().replace(/\s+/g, '').replace(/[.,]\d{2}$/, '');
+  const val = Number(clean.replace(/[.,]/g, ''));
+  return Number.isFinite(val) && val > 0 && val <= 10_000_000_000 ? Math.round(val) : 0;
+}
+
+function extractAmountFromLine(line: string): number {
+  const rp = line.match(/(?:rp\.?|idr)\s*([0-9][0-9.,\s]{2,})/i);
+  if (rp) { const v = parseIdrNumber(rp[1]); if (v > 0) return v; }
+  const th = line.match(/\b(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?)\b/);
+  if (th) { const v = parseIdrNumber(th[1]); if (v > 0) return v; }
+  const pl = line.match(/\b(\d{4,9})\b/);
+  if (pl) { const v = Number(pl[1]); if (v > 0 && v < 10_000_000_000) return v; }
+  return 0;
+}
+
+function parseOcrTextScreenshot(rawText: string, caption: string, defaultDate: string, defaultTime: string): ReceiptParsed {
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lower = rawText.toLowerCase();
+  const txType: 'expense' | 'income' = /\b(uang masuk|transfer masuk|dana diterima|pembayaran diterima|terima dana|dana masuk)\b/i.test(lower) ? 'income' : 'expense';
+
+  let merchant = 'Screenshot Struk';
+  const labelRe = /^(?:merchant|nama\s*merchant|penerima|kepada|tujuan|bayar\s*ke|pembayaran\s*ke|toko|outlet|store|ke)\s*[:=-]?\s*(.*)$/i;
+  let foundMerchant = false;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(labelRe);
+    if (!m) continue;
+    const inline = m[1].trim();
+    if (inline.length >= 2 && !/^rp\.?\s*\d/i.test(inline) && !isNoiseMerchantLine(inline)) { merchant = inline.slice(0, 48); foundMerchant = true; break; }
+    const next = lines[i + 1]?.trim();
+    if (next && next.length >= 2 && !isNoiseMerchantLine(next) && !/^rp\.?\s*\d/i.test(next)) { merchant = next.slice(0, 48); foundMerchant = true; break; }
+  }
+  if (!foundMerchant) {
+    for (const line of lines.slice(0, 12)) {
+      const cleaned = line.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+      if (!isNoiseMerchantLine(cleaned)) {
+        merchant = cleaned; break;
+      }
+    }
+  }
+
+  const totalLabelRe = /(?:grand\s*total|total\s*bayar|total\s*pembayaran|total\s*transaksi|total\s*tagihan|nominal\s*transfer|jumlah\s*bayar|total\s*harga|total|nominal|jumlah)/i;
+  let totalAmount = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (NOISE_AMOUNT_LINE_RE.test(line) || !totalLabelRe.test(line)) continue;
+    let cand = extractAmountFromLine(line);
+    if (cand === 0 && i + 1 < lines.length && !NOISE_AMOUNT_LINE_RE.test(lines[i + 1])) cand = extractAmountFromLine(lines[i + 1]);
+    if (cand > 0) { totalAmount = cand; break; }
+  }
+  if (totalAmount === 0) {
+    for (const line of lines) {
+      if (NOISE_AMOUNT_LINE_RE.test(line) || !/(?:rp\.?|idr)/i.test(line)) continue;
+      const v = extractAmountFromLine(line);
+      if (v > totalAmount) totalAmount = v;
+    }
+  }
+  if (totalAmount === 0) {
+    for (const line of lines) {
+      if (NOISE_AMOUNT_LINE_RE.test(line)) continue;
+      for (const n of line.match(/\b\d{1,3}(?:[.,]\d{3})+\b/g) ?? []) {
+        const v = parseIdrNumber(n);
+        if (v > totalAmount) totalAmount = v;
+      }
+    }
+  }
+
+  let date = defaultDate;
+  const iso = rawText.match(/\b(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b/);
+  const dmy = rawText.match(/\b(0?[1-9]|[12]\d|3[01])[-/](0?[1-9]|1[0-2])[-/](20\d{2})\b/);
+  const mon = rawText.match(/\b(0?[1-9]|[12]\d|3[01])\s+([A-Za-z]{3,9})\.?\s+(20\d{2})\b/);
+  if (iso) date = `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  else if (dmy) date = `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  else if (mon && MONTH_MAP[mon[2].toLowerCase()]) date = `${mon[3]}-${MONTH_MAP[mon[2].toLowerCase()]}-${mon[1].padStart(2, '0')}`;
+
+  let time = defaultTime;
+  const tzMatch = rawText.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.]\d{2})?\s*(?:wib|wita|wit)\b/i);
+  if (tzMatch) {
+    time = `${tzMatch[1].padStart(2, '0')}:${tzMatch[2]}`;
+  } else {
+    let foundOnDateLine = false;
+    for (const line of lines) {
+      if (/(20\d{2}|\b[A-Za-z]{3,9}\.?\s+20\d{2}\b|\d{1,2}[-/]\d{1,2}[-/]20\d{2})/.test(line)) {
+        const tm = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+        if (tm) { time = `${tm[1].padStart(2, '0')}:${tm[2]}`; foundOnDateLine = true; break; }
+      }
+    }
+    if (!foundOnDateLine) {
+      const body = lines.length > 1 && /^\d{1,2}[:.]\d{2}\b/.test(lines[0]) ? lines.slice(1).join('\n') : rawText;
+      const tm = body.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+      if (tm) time = `${tm[1].padStart(2, '0')}:${tm[2]}`;
+    }
+  }
+
+  return {
+    merchant,
+    total_amount: Math.round(totalAmount),
+    date,
+    time,
+    transaction_type: txType,
+    category_hint: `${merchant} ${caption} ${rawText.slice(0, 300)}`,
+    payment_method: `${caption} ${rawText.slice(0, 500)}`,
+    summary_note: `Screenshot ${merchant}`,
+    items: [],
+    engineLabel: 'OCR.space',
+  };
+}
+
+async function extractWithOcrSpace(base64: string, mimeType: string, caption: string, defaultDate: string, defaultTime: string): Promise<ReceiptParsed> {
+  const form = new FormData();
+  form.append('apikey', OCR_SPACE_API_KEY);
+  form.append('base64Image', `data:${mimeType};base64,${base64}`);
+  form.append('OCREngine', '2');
+  form.append('isTable', 'true');
+  form.append('scale', 'true');
+  form.append('detectOrientation', 'true');
+
+  const res = await fetch('https://api.ocr.space/parse/image', { method: 'POST', body: form });
+  if (!res.ok) throw new Error(`OCR.space gagal (${res.status}).`);
+  const json = (await res.json()) as {
+    IsErroredOnProcessing?: boolean;
+    ErrorMessage?: string[] | string;
+    ParsedResults?: Array<{ ParsedText?: string; ErrorMessage?: string }>;
+  };
+  if (json.IsErroredOnProcessing) {
+    const msg = Array.isArray(json.ErrorMessage) ? json.ErrorMessage.join('; ') : String(json.ErrorMessage ?? 'OCR error');
+    throw new Error(`OCR.space: ${msg}`);
+  }
+  const text = (json.ParsedResults ?? []).map((r) => r.ParsedText ?? '').join('\n').trim();
+  if (!text) throw new Error('OCR.space tidak menemukan teks di gambar ini.');
+  return parseOcrTextScreenshot(text, caption, defaultDate, defaultTime);
+}
+
+async function extractWithGemini(base64: string, mimeType: string, categoryNames: string[], caption = ''): Promise<ReceiptParsed> {
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': GEMINI_API_KEY,
-      'Api-Revision': '2026-05-20',
-    },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Api-Revision': '2026-05-20' },
     body: JSON.stringify({
       model: 'gemini-4-hydrogen',
       input: [
-        mediaPart,
-        {
-          type: 'text',
-          text:
-            `Ekstrak data struk/bukti pembayaran ini dalam Rupiah bulat. ` +
-            `Caption pengguna: "${caption}". ` +
-            `Kategori tersedia: ${categoryNames.join(', ')}.`,
-        },
+        { type: 'image', data: base64, mime_type: mimeType },
+        { type: 'text', text: `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.` },
       ],
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RECEIPT_SCHEMA,
-      },
+      response_format: { type: 'text', mime_type: 'application/json', schema: RECEIPT_SCHEMA },
     }),
   });
-
-  if (!res.ok) {
-    throw new Error(`Gemini Interactions API error (${res.status}): ${await res.text()}`);
-  }
-
-  const data = (await res.json()) as {
-    output_text?: string;
-    steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
-  };
-
+  if (!res.ok) throw new Error(`Gemini API error (${res.status}): ${await res.text()}`);
+  const data = (await res.json()) as { output_text?: string; steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
   let rawJson = data.output_text ?? '';
   if (!rawJson && Array.isArray(data.steps)) {
     for (let i = data.steps.length - 1; i >= 0; i--) {
       const step = data.steps[i];
       if (step?.type === 'model_output' && Array.isArray(step.content)) {
-        rawJson = step.content
-          .filter((c) => c.type === 'text' && c.text)
-          .map((c) => c.text)
-          .join('\n');
+        rawJson = step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
         if (rawJson) break;
       }
     }
   }
-  return JSON.parse(rawJson);
+  const parsed = JSON.parse(rawJson);
+  return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: 'Gemini AI' };
 }
 
-function parseSimpleAmount(expr: string): number {
-  let clean = expr.toLowerCase().trim().replace(/,/g, '.');
-  clean = clean.replace(/(\d+(?:\.\d+)?)(jt|juta)/g, (_, n) => String(Number(n) * 1_000_000));
-  clean = clean.replace(/(\d+(?:\.\d+)?)(k|rb|ribu)/g, (_, n) => String(Number(n) * 1_000));
-  // Safe additive expression fallback (a+b-c)
-  const parts = clean.match(/[+-]?\d+(?:\.\d+)?/g);
-  if (!parts) return 0;
-  return Math.round(parts.reduce((acc, p) => acc + Number(p), 0));
+async function extractScreenshotSmart(base64: string, mimeType: string, categoryNames: string[], caption: string, defaultDate: string, defaultTime: string): Promise<ReceiptParsed> {
+  if (!GEMINI_API_KEY && !OCR_SPACE_API_KEY) {
+    throw new Error('Isi salah satu secret di Supabase Edge Functions: OCR_SPACE_API_KEY (non-AI, gratis di ocr.space) atau GEMINI_API_KEY.');
+  }
+  if (GEMINI_API_KEY) {
+    try {
+      return await extractWithGemini(base64, mimeType, categoryNames, caption);
+    } catch (err) {
+      if (!OCR_SPACE_API_KEY) throw err;
+      console.error('Gemini failed, falling back to OCR.space:', err);
+    }
+  }
+  return await extractWithOcrSpace(base64, mimeType, caption, defaultDate, defaultTime);
+}
+
+async function computeBudgetAlertsText(userId: string, monthKey: string, budgets: BudgetRow[], categories: CategoryRow[], categoryId?: string | null, subCategoryId?: string | null) {
+  if (!budgets.length) return '';
+  const relevant = budgets.filter((b) => (b.month_key === 'monthly' || b.month_key === monthKey) && (b.category_id === 'ALL' || (categoryId && b.category_id === categoryId && (!b.sub_category_id || b.sub_category_id === subCategoryId))));
+  if (!relevant.length) return '';
+  const { data: monthTxs } = await supabase.from('transactions').select('amount, category_id, sub_category_id').eq('user_id', userId).eq('type', 'expense').like('tx_date', `${monthKey}%`);
+  const lines: string[] = [];
+  for (const b of relevant) {
+    const spent = (monthTxs ?? []).filter((t) => b.category_id === 'ALL' || (t.category_id === b.category_id && (!b.sub_category_id || t.sub_category_id === b.sub_category_id))).reduce((s, t) => s + Number(t.amount), 0);
+    const limit = Number(b.limit_amount) || 0;
+    if (limit <= 0) continue;
+    const pct = Math.round((spent / limit) * 100);
+    const cat = categories.find((c) => c.id === b.category_id);
+    const sub = b.sub_category_id ? (cat?.sub_categories ?? []).find((s) => s.id === b.sub_category_id) : undefined;
+    const label = b.category_id === 'ALL' ? 'Total Bulanan' : sub ? `${cat?.name ?? b.category_id} / ${sub.name}` : (cat?.name ?? b.category_id);
+    if (pct >= 100) lines.push(`\n🚨 <b>Budget ${escHtml(label)} terlampaui:</b> ${formatIDR(spent)} / ${formatIDR(limit)} (${pct}%)`);
+    else if (pct >= Number(b.alert_threshold || 80)) lines.push(`\n⚠️ <b>Mendekati batas ${escHtml(label)}:</b> ${pct}% (${formatIDR(spent)} / ${formatIDR(limit)})`);
+  }
+  return lines.join('\n');
+}
+
+function buildTxKeyboard(tx: Pick<TxRow, 'id' | 'type'>): InlineMarkup {
+  const row1: InlineButton[] = [];
+  const row2: InlineButton[] = [];
+  const u = safeCallback(`u:${tx.id}`); if (u) row1.push({ text: '↩️ Batal', callback_data: u });
+  const mn = safeCallback(`mn:${tx.id}`);
+  if (tx.type === 'expense' || tx.type === 'income') {
+    const mw = safeCallback(`mw:${tx.id}`); if (mw) row1.push({ text: '💳 Dompet', callback_data: mw });
+    const mc = safeCallback(`mc:${tx.id}`); if (mc) row2.push({ text: '🏷️ Kategori', callback_data: mc });
+    if (mn) row2.push({ text: '✏️ Catatan', callback_data: mn });
+  } else if (mn) {
+    row1.push({ text: '✏️ Catatan', callback_data: mn });
+  }
+  const rows: InlineButton[][] = [];
+  if (row1.length) rows.push(row1);
+  if (row2.length) rows.push(row2);
+  return { inline_keyboard: rows };
+}
+function buildTwoColKeyboard(items: InlineButton[], backData: string): InlineMarkup {
+  const rows: InlineButton[][] = [];
+  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
+  rows.push([{ text: '← Kembali', callback_data: backData }]);
+  return { inline_keyboard: rows };
+}
+
+function formatTxCard(tx: TxRow, wallets: WalletRow[], categories: CategoryRow[], budgetAlert = '', heading?: string): string {
+  const wallet = wallets.find((w) => w.id === tx.wallet_id);
+  const toWallet = tx.to_wallet_id ? wallets.find((w) => w.id === tx.to_wallet_id) : undefined;
+  const cat = tx.category_id ? categories.find((c) => c.id === tx.category_id) : undefined;
+  const sub = tx.sub_category_id ? (cat?.sub_categories ?? []).find((s) => s.id === tx.sub_category_id) : undefined;
+  const amount = Number(tx.amount) || 0;
+  if (tx.type === 'transfer') return `🔄 <b>${heading ?? 'Transfer Tercatat'}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Rute: ${escHtml(wallet?.name ?? '-')} → ${escHtml(toWallet?.name ?? '-')}\n• Tanggal: ${formatDateID(tx.tx_date)} ${tx.tx_time}`;
+  if (tx.type === 'debt_payment') return `💳 <b>${heading ?? 'Pembayaran Liabilitas'}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Rute: ${escHtml(wallet?.name ?? '-')} → ${escHtml(toWallet?.name ?? '-')}\n• Sisa utang: ${formatIDR(toWallet ? Number(toWallet.balance) : 0)}`;
+  const balLabel = wallet ? (wallet.kind === 'liability' ? `utang ${formatIDR(Number(wallet.balance))}` : `sisa ${formatIDR(Number(wallet.balance))}`) : '';
+  const catLabel = cat ? `${escHtml(cat.name)}${sub ? ` / ${escHtml(sub.name)}` : ''}` : '-';
+  return `${tx.type === 'income' ? '📈' : '✅'} <b>${heading ?? (tx.type === 'income' ? 'Pemasukan Tercatat' : 'Pengeluaran Tercatat')}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Catatan: ${escHtml(tx.merchant ? `${tx.merchant} — ${tx.note}` : tx.note)}\n• Dompet: ${escHtml(wallet?.name ?? '-')}${balLabel ? ` <i>(${balLabel})</i>` : ''}\n• Kategori: ${catLabel}${budgetAlert ? `\n${budgetAlert}` : ''}`;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer); let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+async function downloadTelegramFile(fileId: string): Promise<{ base64: string; filePath: string }> {
+  const meta = (await (await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`)).json()) as { ok: boolean; result?: { file_path: string } };
+  if (!meta.ok || !meta.result?.file_path) throw new Error('Gagal mengambil metadata file dari Telegram.');
+  const binRes = await fetch(`https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${meta.result.file_path}`);
+  if (!binRes.ok) throw new Error('Gagal mengunduh gambar dari Telegram.');
+  return { base64: arrayBufferToBase64(await binRes.arrayBuffer()), filePath: meta.result.file_path };
+}
+
+const HELP_TEXT =
+  `🤖 <b>DompetKu Bot — Panduan Cepat</b>\n\n` +
+  `<b>Catat Santai (urutan bebas, tanpa wajib -):</b>\n` +
+  `• Keluar: <code>kopi 18k gopay</code> · <code>35rb makan siang</code>\n` +
+  `• Jumlah otomatis: <code>kopi 20k + roti 15k bca</code>\n` +
+  `• Masuk: <code>masuk 5jt gaji bca</code> · <code>+250rb freelance</code>\n` +
+  `• Transfer: <code>tf 500k bca ke bibit</code>\n` +
+  `• Bayar Utang/CC: <code>bayar 1jt bca ke mandiri</code>\n\n` +
+  `<b>Menu Perintah:</b>\n` +
+  `/hari — rekap hari ini\n` +
+  `/minggu — rekap minggu ini (Sen–Min)\n` +
+  `/budget — sisa limit budget bulan ini\n` +
+  `/saldo — saldo semua dompet\n` +
+  `/networth — aset, liabilitas & Net Worth\n` +
+  `/batal — hapus transaksi terakhir\n\n` +
+  `<b>Scan Screenshot:</b> Kirim langsung gambar / screenshot bukti bayar (PNG/JPG). Mendukung <code>OCR_SPACE_API_KEY</code> (non-AI) atau <code>GEMINI_API_KEY</code>.`;
+
+async function undoTransaction(tx: TxRow, userId: string, wallets: WalletRow[], nowIso: string): Promise<string> {
+  const { error: delErr } = await supabase.from('transactions').delete().eq('id', tx.id).eq('user_id', userId);
+  if (delErr) throw new Error(delErr.message);
+  await applyWalletUpdates(computeWalletDeltas(wallets, tx, -1), nowIso);
+  return `↩️ <b>Transaksi Dibatalkan</b>\n${escHtml(tx.merchant || tx.note || 'Transaksi')} — <b>${formatIDR(Number(tx.amount))}</b> sudah dihapus & saldo <b>${escHtml(wallets.find((w) => w.id === tx.wallet_id)?.name ?? 'dompet')}</b> dikembalikan.`;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
+function isChatAllowed(chatId: number): boolean {
+  return ALLOWED_CHAT_IDS.size === 0 || ALLOWED_CHAT_IDS.has(String(chatId));
 }
 
 Deno.serve(async (req) => {
-  if (req.method !== 'POST') {
-    return new Response('DompetKu Telegram Bot Webhook OK', { status: 200 });
+  if (req.method !== 'POST') return new Response('DompetKu Telegram Bot Webhook OK', { status: 200 });
+  if (!TELEGRAM_WEBHOOK_SECRET) {
+    console.error('TELEGRAM_WEBHOOK_SECRET is not configured — rejecting webhook request (fail-closed)');
+    return new Response('Webhook secret not configured', { status: 500 });
   }
-
-  if (TELEGRAM_WEBHOOK_SECRET) {
-    const token = req.headers.get('x-telegram-bot-api-secret-token');
-    if (token !== TELEGRAM_WEBHOOK_SECRET) {
-      return new Response('Unauthorized', { status: 401 });
-    }
+  const providedSecret = req.headers.get('x-telegram-bot-api-secret-token') ?? '';
+  if (!timingSafeEqualStr(providedSecret, TELEGRAM_WEBHOOK_SECRET)) {
+    return new Response('Unauthorized', { status: 401 });
   }
 
   const update = await req.json();
-  const msg = update?.message;
-  if (!msg?.chat?.id) return new Response('ok');
+  const nowIso = new Date().toISOString();
 
-  const chatId: number = msg.chat.id;
-  const text: string = (msg.text ?? msg.caption ?? '').trim();
+  if (update?.callback_query) {
+    const cq = update.callback_query;
+    const callbackId: string = cq.id;
+    const data: string = String(cq.data ?? '');
+    const chatId: number | undefined = cq.message?.chat?.id;
+    const messageId: number | undefined = cq.message?.message_id;
+    if (!chatId || !messageId) { await answerCallback(callbackId); return new Response('ok'); }
+    if (!isChatAllowed(chatId)) { await answerCallback(callbackId, 'Akses ditolak.', true); return new Response('ok'); }
 
-  // Command: /link <supabase-user-uuid>
-  if (text.startsWith('/link ')) {
-    const userId = text.replace('/link ', '').trim();
-    const { error } = await supabase.from('telegram_links').upsert({
-      telegram_chat_id: chatId,
-      user_id: userId,
-      username: msg.from?.username ?? null,
-    });
-    await sendTelegram(
-      chatId,
-      error
-        ? `❌ Gagal menautkan akun: ${error.message}`
-        : `✅ Chat ID <code>${chatId}</code> berhasil ditautkan ke akun DompetKu!\nSekarang Anda bisa catat transaksi lewat chat atau kirim <b>Foto / File PDF Struk</b>.`
-    );
+    const { data: linkRow } = await supabase.from('telegram_links').select('user_id').eq('telegram_chat_id', chatId).maybeSingle();
+    if (!linkRow?.user_id) { await answerCallback(callbackId, 'Akun belum ditautkan.', true); return new Response('ok'); }
+    const userId: string = linkRow.user_id;
+    const [action, txId, targetId] = data.split(':');
+
+    const [{ data: txRow }, { data: wallets }, { data: categories }, { data: budgets }] = await Promise.all([
+      supabase.from('transactions').select('*').eq('id', txId).eq('user_id', userId).maybeSingle(),
+      supabase.from('wallets').select('*').eq('user_id', userId).eq('archived', false),
+      supabase.from('categories').select('*').eq('user_id', userId),
+      supabase.from('budgets').select('*').eq('user_id', userId),
+    ]);
+    if (!txRow) {
+      await answerCallback(callbackId, 'Transaksi sudah tidak ada atau sudah dihapus.', true);
+      await editTelegram(chatId, messageId, 'ℹ️ <i>Transaksi ini sudah dihapus atau dibatalkan sebelumnya.</i>');
+      return new Response('ok');
+    }
+
+    const tx = txRow as TxRow; const walletList = (wallets ?? []) as WalletRow[]; const catList = (categories ?? []) as CategoryRow[]; const budgetList = (budgets ?? []) as BudgetRow[];
+    try {
+      if (action === 'u') {
+        const msgText = await undoTransaction(tx, userId, walletList, nowIso);
+        await answerCallback(callbackId, 'Transaksi dibatalkan');
+        await editTelegram(chatId, messageId, msgText);
+      } else if (action === 'mw') {
+        const items: InlineButton[] = [];
+        for (const w of walletList) { const cb = safeCallback(`sw:${tx.id}:${w.id}`); if (cb) items.push({ text: `${w.id === tx.wallet_id ? '✓ ' : ''}${shortLabel(w.name, 14)}`, callback_data: cb }); }
+        await answerCallback(callbackId);
+        await editTelegram(chatId, messageId, `💳 <b>Pilih dompet</b> untuk <i>${escHtml(tx.note)} — ${formatIDR(Number(tx.amount))}</i>:`, buildTwoColKeyboard(items, safeCallback(`bk:${tx.id}`) ?? `u:${tx.id}`));
+      } else if (action === 'sw' && targetId) {
+        const nextWallet = walletList.find((w) => w.id === targetId);
+        if (!nextWallet) { await answerCallback(callbackId, 'Dompet tidak ditemukan.', true); return new Response('ok'); }
+        if (tx.wallet_id !== nextWallet.id) {
+          const reverted = computeWalletDeltas(walletList, tx, -1);
+          const merged = walletList.map((w) => { const u = reverted.find((r) => r.id === w.id); return u ? { ...w, balance: u.balance } : w; });
+          const updatedTx: TxRow = { ...tx, wallet_id: nextWallet.id };
+          const applied = computeWalletDeltas(merged, updatedTx, 1);
+          const finalMap = new Map<string, number>();
+          for (const u of reverted) finalMap.set(u.id, u.balance);
+          for (const u of applied) finalMap.set(u.id, u.balance);
+          await applyWalletUpdates(Array.from(finalMap.entries()).map(([id, balance]) => ({ id, balance })), nowIso);
+          await supabase.from('transactions').update({ wallet_id: nextWallet.id, updated_at: nowIso }).eq('id', tx.id).eq('user_id', userId);
+          const refreshed = walletList.map((w) => (finalMap.has(w.id) ? { ...w, balance: finalMap.get(w.id)! } : w));
+          await answerCallback(callbackId, `Dompet → ${nextWallet.name}`);
+          await editTelegram(chatId, messageId, formatTxCard(updatedTx, refreshed, catList, '', `Dompet → ${escHtml(nextWallet.name)}`), buildTxKeyboard(updatedTx));
+        } else {
+          await answerCallback(callbackId, 'Dompet sama.');
+          await editTelegram(chatId, messageId, formatTxCard(tx, walletList, catList), buildTxKeyboard(tx));
+        }
+      } else if (action === 'mc') {
+        const items: InlineButton[] = [];
+        for (const c of catList.filter((x) => x.type === (tx.type === 'income' ? 'income' : 'expense'))) {
+          const cb = safeCallback(`sc:${tx.id}:${c.id}`); if (cb) items.push({ text: `${c.id === tx.category_id ? '✓ ' : ''}${shortLabel(c.name, 14)}`, callback_data: cb });
+        }
+        await answerCallback(callbackId);
+        await editTelegram(chatId, messageId, `🏷️ <b>Pilih kategori</b> untuk <i>${escHtml(tx.note)} — ${formatIDR(Number(tx.amount))}</i>:`, buildTwoColKeyboard(items, safeCallback(`bk:${tx.id}`) ?? `u:${tx.id}`));
+      } else if (action === 'sc' && targetId) {
+        const nextCat = catList.find((c) => c.id === targetId);
+        if (!nextCat) { await answerCallback(callbackId, 'Kategori tidak ditemukan.', true); return new Response('ok'); }
+        await supabase.from('transactions').update({ category_id: nextCat.id, sub_category_id: null, updated_at: nowIso }).eq('id', tx.id).eq('user_id', userId);
+        const updatedTx: TxRow = { ...tx, category_id: nextCat.id, sub_category_id: null };
+        const alertText = updatedTx.type === 'expense' ? await computeBudgetAlertsText(userId, updatedTx.tx_date.slice(0, 7), budgetList, catList, nextCat.id, null) : '';
+        await answerCallback(callbackId, `Kategori → ${nextCat.name}`);
+        await editTelegram(chatId, messageId, formatTxCard(updatedTx, walletList, catList, alertText, `Kategori → ${escHtml(nextCat.name)}`), buildTxKeyboard(updatedTx));
+      } else if (action === 'mn') {
+        await answerCallback(callbackId, 'Balas pesan untuk ubah catatan');
+        await sendTelegram(
+          chatId,
+          `✏️ <b>Ubah catatan / merchant</b> untuk transaksi <b>${formatIDR(Number(tx.amount))}</b>\n` +
+            `Saat ini: <i>${escHtml(tx.merchant || tx.note)}</i>\n\n` +
+            `Ketik catatan baru dengan membalas pesan ini:\n<code>[#${tx.id}]</code>`,
+          { force_reply: true, selective: true, input_field_placeholder: 'Contoh: Token Listrik PLN' }
+        );
+      } else if (action === 'bk') {
+        await answerCallback(callbackId);
+        await editTelegram(chatId, messageId, formatTxCard(tx, walletList, catList), buildTxKeyboard(tx));
+      } else {
+        await answerCallback(callbackId);
+      }
+    } catch (err) {
+      await answerCallback(callbackId, err instanceof Error ? err.message : 'Terjadi kesalahan', true);
+    }
     return new Response('ok');
   }
 
-  // Lookup linked user
-  const { data: linkRow } = await supabase
-    .from('telegram_links')
-    .select('user_id')
-    .eq('telegram_chat_id', chatId)
-    .maybeSingle();
+  const msg = update?.message;
+  if (!msg?.chat?.id) return new Response('ok');
+  const chatId: number = msg.chat.id;
+  if (!isChatAllowed(chatId)) {
+    return new Response('ok');
+  }
+  const text: string = (msg.text ?? msg.caption ?? '').trim();
+  const cmd = text.split(/\s+/)[0]?.toLowerCase().replace(/@\w+$/, '') ?? '';
 
+  if (cmd === '/link') {
+    const userId = text.split(/\s+/)[1]?.trim() ?? '';
+    if (!/^[0-9a-f-]{32,36}$/i.test(userId)) { await sendTelegram(chatId, '❌ Format salah. Contoh: <code>/link UUID_USER_ANDA</code>'); return new Response('ok'); }
+    // Prevent another Telegram chat from hijacking an already-linked account
+    const { data: existingOwners } = await supabase
+      .from('telegram_links')
+      .select('telegram_chat_id')
+      .eq('user_id', userId);
+    const otherLinked = (existingOwners ?? []).some((row) => Number(row.telegram_chat_id) !== chatId);
+    if (otherLinked && !ALLOWED_CHAT_IDS.has(String(chatId))) {
+      await sendTelegram(chatId, '⛔ Akun ini sudah tertaut ke Chat ID lain. Putuskan tautan lama di database atau tambahkan Chat ID ke <code>ALLOWED_TELEGRAM_CHAT_IDS</code>.');
+      return new Response('ok');
+    }
+    const { error } = await supabase.from('telegram_links').upsert({ telegram_chat_id: chatId, user_id: userId, username: msg.from?.username ?? null });
+    await sendTelegram(chatId, error ? `❌ Gagal menautkan akun: ${escHtml(error.message)}` : `✅ Chat ID <code>${chatId}</code> berhasil ditautkan ke DompetKu!\n\n${HELP_TEXT}`);
+    return new Response('ok');
+  }
+
+  const { data: linkRow } = await supabase.from('telegram_links').select('user_id').eq('telegram_chat_id', chatId).maybeSingle();
   if (!linkRow?.user_id) {
-    await sendTelegram(
-      chatId,
-      `👋 Halo! Chat ID Anda: <code>${chatId}</code>\nTautkan dulu ke akun Supabase Anda dengan perintah:\n<code>/link UUID_USER_ANDA</code>`
-    );
+    await sendTelegram(chatId, `👋 Halo! Chat ID Anda: <code>${chatId}</code>\nTautkan dulu ke akun Supabase Anda:\n<code>/link UUID_USER_ANDA</code>`);
     return new Response('ok');
   }
 
@@ -214,209 +793,172 @@ Deno.serve(async (req) => {
     supabase.from('categories').select('*').eq('user_id', userId),
     supabase.from('budgets').select('*').eq('user_id', userId),
   ]);
+  const walletList = (wallets ?? []) as WalletRow[]; const catList = (categories ?? []) as CategoryRow[]; const budgetList = (budgets ?? []) as BudgetRow[];
+  const wibNow = getWibNow(); const today = wibNow.toISOString().slice(0, 10); const monthKey = today.slice(0, 7); const nowTime = wibNow.toISOString().slice(11, 16);
 
-  const walletList = wallets ?? [];
-  const catList = categories ?? [];
-  const today = new Date().toISOString().slice(0, 10);
-  const monthKey = today.slice(0, 7);
-  const nowTime = new Date().toISOString().slice(11, 16);
+  // Reply handler for [✏️ Catatan] ForceReply prompt
+  const replyText: string = String(msg.reply_to_message?.text ?? '');
+  const editNoteMatch = replyText.match(/\[#(tx_[a-z0-9_]+)\]/i);
+  if (editNoteMatch && text && !text.startsWith('/')) {
+    const targetTxId = editNoteMatch[1];
+    const { data: existingRow } = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('id', targetTxId)
+      .eq('user_id', userId)
+      .maybeSingle();
 
-  // 1) PHOTO or DOCUMENT (Image / PDF Receipt Reader!)
-  const hasPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
-  const doc = msg.document as { file_id?: string; mime_type?: string; file_name?: string } | undefined;
-  const supportedDoc =
-    doc?.file_id &&
-    doc.mime_type &&
-    (doc.mime_type.startsWith('image/') || doc.mime_type === 'application/pdf');
-
-  if (hasPhoto || supportedDoc) {
-    try {
-      await sendTelegram(chatId, '🔍 Membaca struk dengan AI Gemini...');
-      const fileId = hasPhoto ? msg.photo[msg.photo.length - 1].file_id : doc!.file_id!;
-      const mimeType = hasPhoto ? 'image/jpeg' : doc!.mime_type!;
-      const fileName = hasPhoto ? `struk-${Date.now()}.jpg` : (doc!.file_name ?? 'struk.pdf');
-
-      const { base64 } = await downloadTelegramFile(fileId);
-      const parsed = await extractReceiptWithGemini(
-        base64,
-        mimeType,
-        catList.map((c) => c.name),
-        text
-      );
-
-      const amount = Math.max(0, Math.round(Number(parsed.total_amount) || 0));
-      if (amount <= 0) {
-        await sendTelegram(chatId, '❌ Total nominal tidak terbaca dari struk. Coba foto lebih jelas.');
-        return new Response('ok');
-      }
-
-      const txType = parsed.transaction_type === 'income' ? 'income' : 'expense';
-      const hint = `${text} ${parsed.payment_method ?? ''}`.toLowerCase();
-      const matchedWallet =
-        walletList.find((w) => hint.includes(w.name.toLowerCase())) ??
-        walletList.find((w) => w.kind === 'asset') ??
-        walletList[0];
-
-      const catHint = `${parsed.category_hint ?? ''} ${parsed.merchant ?? ''}`.toLowerCase();
-      const matchedCat =
-        catList.find((c) => c.type === txType && catHint.includes(c.name.toLowerCase().split(' ')[0])) ??
-        catList.find((c) => c.type === txType);
-
-      const txId = `tx_tg_${Date.now()}`;
-      const txDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date : today;
-      const txTime = /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time : nowTime;
-
-      await supabase.from('transactions').insert({
-        id: txId,
-        user_id: userId,
-        type: txType,
-        amount,
-        wallet_id: matchedWallet.id,
-        category_id: matchedCat?.id ?? null,
-        tx_date: txDate,
-        tx_time: txTime,
-        note: parsed.summary_note || `Struk ${parsed.merchant}`,
-        merchant: parsed.merchant,
-        items: parsed.items ?? [],
-        source: 'receipt',
-        receipt_meta: { fileName, mimeType },
-      });
-
-      // Update wallet balance
-      const nextBalance =
-        txType === 'expense'
-          ? matchedWallet.kind === 'liability'
-            ? Number(matchedWallet.balance) + amount
-            : Number(matchedWallet.balance) - amount
-          : Number(matchedWallet.balance) + amount;
-      await supabase.from('wallets').update({ balance: Math.max(0, nextBalance) }).eq('id', matchedWallet.id);
-
-      // Check budget limit alert
-      let budgetAlert = '';
-      if (txType === 'expense' && matchedCat && budgets?.length) {
-        const { data: monthTxs } = await supabase
-          .from('transactions')
-          .select('amount, category_id')
-          .eq('user_id', userId)
-          .eq('type', 'expense')
-          .like('tx_date', `${monthKey}%`);
-
-        for (const b of budgets) {
-          if (b.category_id !== 'ALL' && b.category_id !== matchedCat.id) continue;
-          const spent = (monthTxs ?? [])
-            .filter((t) => b.category_id === 'ALL' || t.category_id === b.category_id)
-            .reduce((s, t) => s + Number(t.amount), 0);
-          const pct = Math.round((spent / Number(b.limit_amount)) * 100);
-          if (pct >= 100) {
-            budgetAlert += `\n\n🚨 <b>MELAMPAUI BATAS BUDGET!</b>\nKategori ${matchedCat.name}: ${formatIDR(spent)} / ${formatIDR(b.limit_amount)} (${pct}%)`;
-          } else if (pct >= Number(b.alert_threshold)) {
-            budgetAlert += `\n\n⚠️ <b>Mendekati batas budget:</b> ${pct}% terpakai.`;
-          }
-        }
-      }
-
-      const itemsLines = Array.isArray(parsed.items) && parsed.items.length
-        ? `\n\n🧾 <b>Rincian Item:</b>\n${parsed.items
-            .slice(0, 10)
-            .map((i: { qty: number; name: string; price: number }) => `• ${i.qty}× ${i.name} — ${formatIDR(i.price)}`)
-            .join('\n')}`
-        : '';
-
-      await sendTelegram(
-        chatId,
-        `✅ <b>Struk Berhasil Dicatat!</b>\n` +
-          `🏪 Merchant: <b>${parsed.merchant}</b>\n` +
-          `💰 Total: <b>${formatIDR(amount)}</b>\n` +
-          `💳 Dompet: ${matchedWallet.name}\n` +
-          `🏷️ Kategori: ${matchedCat?.name ?? '-'}\n` +
-          `📅 Tanggal: ${txDate} ${txTime}` +
-          itemsLines +
-          budgetAlert
-      );
-    } catch (err) {
-      await sendTelegram(
-        chatId,
-        `❌ Gagal membaca struk: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
-    return new Response('ok');
-  }
-
-  // 2) TEXT COMMANDS
-  if (text.startsWith('/saldo')) {
-    const lines = walletList.map(
-      (w) => `• ${w.name}: ${w.kind === 'liability' ? '-' : ''}${formatIDR(Number(w.balance))}`
-    );
-    await sendTelegram(chatId, `💼 <b>Saldo Multi Dompet</b>\n${lines.join('\n')}`);
-    return new Response('ok');
-  }
-
-  if (text.startsWith('/networth')) {
-    const assets = walletList.filter((w) => w.kind === 'asset').reduce((s, w) => s + Number(w.balance), 0);
-    const liab = walletList.filter((w) => w.kind === 'liability').reduce((s, w) => s + Number(w.balance), 0);
-    await sendTelegram(
-      chatId,
-      `📊 <b>Net Worth Anda</b>\n• Total Aset: ${formatIDR(assets)}\n• Total Liabilitas: -${formatIDR(liab)}\n• <b>Net Worth: ${formatIDR(assets - liab)}</b>`
-    );
-    return new Response('ok');
-  }
-
-  // 3) QUICK TEXT ENTRY: -25000 kopi #gopay / +5jt gaji bca
-  if (text.startsWith('-') || text.startsWith('+')) {
-    const txType = text.startsWith('+') ? 'income' : 'expense';
-    const body = text.slice(1).trim();
-    const [amountExpr, ...restParts] = body.split(/\s+/);
-    const amount = parseSimpleAmount(amountExpr);
-    const note = restParts.join(' ').trim() || 'Transaksi via Telegram';
-
-    if (amount <= 0) {
-      await sendTelegram(chatId, '❌ Format nominal tidak valid. Contoh: <code>-25000 kopi bca</code>');
+    if (!existingRow) {
+      await sendTelegram(chatId, 'ℹ️ Transaksi sudah dihapus atau tidak ditemukan.');
       return new Response('ok');
     }
 
-    const lower = note.toLowerCase();
-    const matchedWallet =
-      walletList.find((w) => lower.includes(w.name.toLowerCase())) ??
-      walletList.find((w) => w.kind === 'asset') ??
-      walletList[0];
-    const matchedCat =
-      catList.find((c) => c.type === txType && lower.includes(c.name.toLowerCase().split(' ')[0])) ??
-      catList.find((c) => c.type === txType);
+    const existingTx = existingRow as TxRow;
+    const cleanNote = text.trim().slice(0, 120);
+    const updatePatch: Record<string, unknown> = { note: cleanNote, updated_at: nowIso };
+    if (existingTx.source === 'receipt') {
+      updatePatch.merchant = cleanNote;
+    }
 
-    await supabase.from('transactions').insert({
-      id: `tx_tg_${Date.now()}`,
-      user_id: userId,
-      type: txType,
-      amount,
-      wallet_id: matchedWallet.id,
-      category_id: matchedCat?.id ?? null,
-      tx_date: today,
-      tx_time: nowTime,
-      note,
-      source: 'telegram',
-    });
+    const { error: updErr } = await supabase
+      .from('transactions')
+      .update(updatePatch)
+      .eq('id', targetTxId)
+      .eq('user_id', userId);
 
-    const nextBalance =
-      txType === 'expense'
-        ? matchedWallet.kind === 'liability'
-          ? Number(matchedWallet.balance) + amount
-          : Number(matchedWallet.balance) - amount
-        : Number(matchedWallet.balance) + amount;
-    await supabase.from('wallets').update({ balance: Math.max(0, nextBalance) }).eq('id', matchedWallet.id);
+    if (updErr) {
+      await sendTelegram(chatId, `❌ Gagal mengubah catatan: ${escHtml(updErr.message)}`);
+      return new Response('ok');
+    }
 
+    const updatedTx: TxRow = {
+      ...existingTx,
+      note: cleanNote,
+      merchant: existingTx.source === 'receipt' ? cleanNote : existingTx.merchant,
+    };
     await sendTelegram(
       chatId,
-      `✅ <b>Tercatat!</b>\n${txType === 'expense' ? '📉 Pengeluaran' : '📈 Pemasukan'}: <b>${formatIDR(amount)}</b>\n💳 ${matchedWallet.name} • 🏷️ ${matchedCat?.name ?? '-'}\n📝 ${note}`
+      formatTxCard(updatedTx, walletList, catList, '', 'Catatan Diperbarui'),
+      buildTxKeyboard(updatedTx)
     );
     return new Response('ok');
   }
 
-  await sendTelegram(
-    chatId,
-    `🤖 <b>DompetKu Bot</b>\n` +
-      `• Catat cepat: <code>-25000 kopi gopay</code> atau <code>+5jt gaji bca</code>\n` +
-      `• Cek saldo: /saldo • /networth\n` +
-      `• <b>Scan Struk:</b> Kirim langsung foto struk (JPG/PNG) atau dokumen PDF struk ke chat ini!`
-  );
+  const hasPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
+  const doc = msg.document as { file_id?: string; mime_type?: string; file_name?: string } | undefined;
+  if (doc?.file_id && doc.mime_type === 'application/pdf') {
+    await sendTelegram(chatId, 'ℹ️ Saat ini bot fokus pada <b>gambar / screenshot</b> bukti pembayaran (PNG/JPG). Silakan kirim screenshot-nya ya.');
+    return new Response('ok');
+  }
+  const supportedDoc = doc?.file_id && doc.mime_type && doc.mime_type.startsWith('image/');
+
+  if (hasPhoto || supportedDoc) {
+    try {
+      const waitMsg = GEMINI_API_KEY ? '🔍 Membaca screenshot (Gemini AI)...' : '🔍 Membaca screenshot (OCR.space)...';
+      await sendTelegram(chatId, waitMsg);
+      const fileId = hasPhoto ? msg.photo[msg.photo.length - 1].file_id : doc!.file_id!;
+      const mimeType = hasPhoto ? 'image/jpeg' : doc!.mime_type!;
+      const fileName = hasPhoto ? `screenshot-${Date.now()}.jpg` : (doc!.file_name ?? 'screenshot.png');
+      const { base64 } = await downloadTelegramFile(fileId);
+      const parsed = await extractScreenshotSmart(base64, mimeType, catList.map((c) => c.name), text, today, nowTime);
+      const amount = Math.max(0, Math.round(Number(parsed.total_amount) || 0));
+      if (amount <= 0) {
+        await sendTelegram(chatId, `❌ Total nominal belum terbaca (${escHtml(parsed.engineLabel)}). Coba kirim screenshot yang lebih tajam atau ketik langsung mis. <code>kopi 18k gopay</code>.`);
+        return new Response('ok');
+      }
+      const txType: 'expense' | 'income' = parsed.transaction_type === 'income' ? 'income' : 'expense';
+      const matchedWallet = findWalletMatches(`${text} ${parsed.payment_method ?? ''}`, walletList)[0]?.wallet ?? walletList.find((w) => w.kind === 'asset') ?? walletList[0];
+      if (!matchedWallet) { await sendTelegram(chatId, '❌ Belum ada dompet aktif. Tambahkan dompet dulu di web app.'); return new Response('ok'); }
+      const { category: matchedCat, subCategory: matchedSub } = matchCategoryAndSub(`${parsed.category_hint ?? ''} ${parsed.merchant ?? ''} ${parsed.summary_note ?? ''}`, txType, catList);
+      const txId = genTxId();
+      const txDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : today;
+      const txTime = /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time! : nowTime;
+      const { error: txErr } = await supabase.from('transactions').insert({
+        id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null,
+        tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, items: parsed.items ?? [],
+        source: 'receipt', receipt_meta: { fileName, mimeType, summary: parsed.engineLabel }, updated_at: nowIso,
+      });
+      if (txErr) throw new Error(txErr.message);
+      const updates = computeWalletDeltas(walletList, { type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null }, 1);
+      await applyWalletUpdates(updates, nowIso);
+      const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
+      const alertText = txType === 'expense' ? await computeBudgetAlertsText(userId, txDate.slice(0, 7), budgetList, catList, matchedCat?.id, matchedSub?.id) : '';
+      const itemsLines = Array.isArray(parsed.items) && parsed.items.length ? `\n\n🧾 <b>Rincian Item:</b>\n${parsed.items.slice(0, 10).map((i) => `• ${i.qty}× ${escHtml(i.name)} — ${formatIDR(i.price)}`).join('\n')}` : '';
+      const txObj: TxRow = { id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null, tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, source: 'receipt' };
+      await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, `Screenshot Dicatat (${parsed.engineLabel})`) + itemsLines, buildTxKeyboard(txObj));
+    } catch (err) {
+      await sendTelegram(chatId, `❌ Gagal membaca screenshot: ${escHtml(err instanceof Error ? err.message : String(err))}`);
+    }
+    return new Response('ok');
+  }
+
+  if (cmd === '/start' || cmd === '/help') { await sendTelegram(chatId, HELP_TEXT); return new Response('ok'); }
+  if (cmd === '/saldo') {
+    const assets = walletList.filter((w) => w.kind === 'asset'); const liabs = walletList.filter((w) => w.kind === 'liability');
+    await sendTelegram(chatId, ['💼 <b>Saldo Multi Dompet</b>', ...assets.map((w) => `• ${escHtml(w.name)}: <b>${formatIDR(Number(w.balance))}</b>`), ...(liabs.length ? ['', '💳 <b>Liabilitas</b>', ...liabs.map((w) => `• ${escHtml(w.name)}: -${formatIDR(Number(w.balance))}`)] : [])].join('\n'));
+    return new Response('ok');
+  }
+  if (cmd === '/networth') {
+    const assets = walletList.filter((w) => w.kind === 'asset').reduce((s, w) => s + Number(w.balance), 0);
+    const liab = walletList.filter((w) => w.kind === 'liability').reduce((s, w) => s + Number(w.balance), 0);
+    await sendTelegram(chatId, `📊 <b>Net Worth Anda</b>\n• Total Aset: ${formatIDR(assets)}\n• Total Liabilitas: -${formatIDR(liab)}\n• <b>Net Worth: ${formatIDR(assets - liab)}</b>`);
+    return new Response('ok');
+  }
+  if (cmd === '/hari') {
+    const { data: dayTxs } = await supabase.from('transactions').select('type, amount, note, wallet_id, tx_time').eq('user_id', userId).eq('tx_date', today).order('tx_time', { ascending: false });
+    const list = dayTxs ?? []; const expList = list.filter((t) => t.type === 'expense'); const incList = list.filter((t) => t.type === 'income');
+    const recent = list.slice(0, 3).map((t) => `• ${t.type === 'income' ? '+' : t.type === 'expense' ? '-' : '⇄ '}${formatIDR(Number(t.amount))} ${escHtml(t.note || '')} (${escHtml(walletList.find((x) => x.id === t.wallet_id)?.name ?? '-')})`);
+    await sendTelegram(chatId, `📅 <b>Rekap Hari Ini (${formatDateID(today)})</b>\n• Pengeluaran: <b>${formatIDR(expList.reduce((s, t) => s + Number(t.amount), 0))}</b> (${expList.length} tx)\n• Pemasukan: <b>${formatIDR(incList.reduce((s, t) => s + Number(t.amount), 0))}</b> (${incList.length} tx)${recent.length ? `\n\n<b>Terakhir:</b>\n${recent.join('\n')}` : '\n\n<i>Belum ada transaksi hari ini.</i>'}`);
+    return new Response('ok');
+  }
+  if (cmd === '/minggu') {
+    const monday = new Date(wibNow.getTime() - ((wibNow.getUTCDay() + 6) % 7) * 86_400_000);
+    const dates = Array.from({ length: 7 }, (_, i) => new Date(monday.getTime() + i * 86_400_000).toISOString().slice(0, 10));
+    const { data: weekTxs } = await supabase.from('transactions').select('tx_date, amount').eq('user_id', userId).eq('type', 'expense').gte('tx_date', dates[0]).lte('tx_date', dates[6]);
+    const totals = new Map<string, number>(dates.map((d) => [d, 0]));
+    for (const t of weekTxs ?? []) totals.set(t.tx_date, (totals.get(t.tx_date) ?? 0) + Number(t.amount));
+    await sendTelegram(chatId, `📊 <b>Pengeluaran Minggu Ini (Sen–Min)</b>\n${dates.map((d, i) => `• ${DAY_NAMES[i]}: ${formatIDR(totals.get(d) ?? 0)}${d === today ? ' 👈' : ''}`).join('\n')}\n\n<b>Total: ${formatIDR(Array.from(totals.values()).reduce((s, v) => s + v, 0))}</b>`);
+    return new Response('ok');
+  }
+  if (cmd === '/budget') {
+    const activeBudgets = budgetList.filter((b) => b.month_key === 'monthly' || b.month_key === monthKey);
+    if (!activeBudgets.length) { await sendTelegram(chatId, '🎯 Belum ada aturan budget. Tambahkan di tab <b>Budget & Alert</b> pada web app.'); return new Response('ok'); }
+    const { data: monthTxs } = await supabase.from('transactions').select('amount, category_id, sub_category_id').eq('user_id', userId).eq('type', 'expense').like('tx_date', `${monthKey}%`);
+    const lines = activeBudgets.map((b) => {
+      const spent = (monthTxs ?? []).filter((t) => b.category_id === 'ALL' || (t.category_id === b.category_id && (!b.sub_category_id || t.sub_category_id === b.sub_category_id))).reduce((s, t) => s + Number(t.amount), 0);
+      const limit = Number(b.limit_amount) || 1; const pct = Math.round((spent / limit) * 100); const rem = limit - spent;
+      const cat = catList.find((c) => c.id === b.category_id); const sub = b.sub_category_id ? (cat?.sub_categories ?? []).find((s) => s.id === b.sub_category_id) : undefined;
+      const label = b.category_id === 'ALL' ? 'Total Bulanan' : sub ? `${cat?.name ?? b.category_id} / ${sub.name}` : (cat?.name ?? b.category_id);
+      return `${pct >= 100 ? '🚨' : pct >= Number(b.alert_threshold || 80) ? '⚠️' : '✅'} <b>${escHtml(label)}</b>: ${pct}% <i>(${rem < 0 ? `lebih ${formatIDR(Math.abs(rem))}` : `sisa ${formatIDR(rem)}`})</i>`;
+    });
+    await sendTelegram(chatId, `🎯 <b>Status Budget ${formatMonthID(monthKey)}</b>\n${lines.join('\n')}`);
+    return new Response('ok');
+  }
+  if (cmd === '/batal' || cmd === '/undo') {
+    const { data: latest } = await supabase.from('transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (!latest) { await sendTelegram(chatId, 'ℹ️ Tidak ada transaksi untuk dibatalkan.'); return new Response('ok'); }
+    try { await sendTelegram(chatId, await undoTransaction(latest as TxRow, userId, walletList, nowIso)); }
+    catch (err) { await sendTelegram(chatId, `❌ Gagal membatalkan: ${escHtml(err instanceof Error ? err.message : String(err))}`); }
+    return new Response('ok');
+  }
+
+  const parsedRes = parseNaturalMessage(text, walletList, catList);
+  if (parsedRes.ok) {
+    const p = parsedRes.data; const txId = genTxId();
+    const { error: txErr } = await supabase.from('transactions').insert({
+      id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null,
+      category_id: p.category?.id ?? null, sub_category_id: p.subCategory?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, source: 'telegram', updated_at: nowIso,
+    });
+    if (txErr) { await sendTelegram(chatId, `❌ Gagal menyimpan transaksi: ${escHtml(txErr.message)}`); return new Response('ok'); }
+    const updates = computeWalletDeltas(walletList, { type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null }, 1);
+    await applyWalletUpdates(updates, nowIso);
+    const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
+    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, monthKey, budgetList, catList, p.category?.id, p.subCategory?.id) : '';
+    const txObj: TxRow = { id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null, category_id: p.category?.id ?? null, sub_category_id: p.subCategory?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, merchant: null, source: 'telegram' };
+    await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText), buildTxKeyboard(txObj));
+    return new Response('ok');
+  }
+
+  await sendTelegram(chatId, HELP_TEXT);
   return new Response('ok');
 });

@@ -30,15 +30,24 @@ function getWibNow(): Date {
   return new Date(now.getTime() + 7 * 60 * 60 * 1000);
 }
 
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS });
   }
 
-  const url = new URL(req.url);
-  const token = req.headers.get('x-widget-token') ?? url.searchParams.get('token') ?? '';
+  const token = req.headers.get('x-widget-token') ?? '';
 
-  if (!WIDGET_TOKEN || token !== WIDGET_TOKEN) {
+  if (!WIDGET_TOKEN || !timingSafeEqualStr(token, WIDGET_TOKEN)) {
     return new Response(JSON.stringify({ error: 'Unauthorized widget token' }), {
       status: 401,
       headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -62,7 +71,7 @@ Deno.serve(async (req) => {
         type?: 'expense' | 'income';
       };
       const amount = Math.round(Number(String(body.amount ?? 0).replace(/[^0-9]/g, '')) || 0);
-      if (amount <= 0) {
+      if (amount <= 0 || amount > 10_000_000_000) {
         return new Response(JSON.stringify({ error: 'Nominal tidak valid' }), {
           status: 400,
           headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -100,7 +109,7 @@ Deno.serve(async (req) => {
       const txDate = toDateStr(wib);
       const txTime = wib.toISOString().slice(11, 16);
 
-      await supabase.from('transactions').insert({
+      const { error: insErr } = await supabase.from('transactions').insert({
         id: `tx_ios_${Date.now()}`,
         user_id: WIDGET_USER_ID,
         type: txType,
@@ -112,6 +121,7 @@ Deno.serve(async (req) => {
         note,
         source: 'web',
       });
+      if (insErr) throw new Error(insErr.message);
 
       const nextBalance =
         txType === 'expense'
@@ -120,10 +130,12 @@ Deno.serve(async (req) => {
             : Number(wallet.balance) - amount
           : Number(wallet.balance) + amount;
 
-      await supabase
+      const { error: updErr } = await supabase
         .from('wallets')
         .update({ balance: Math.max(0, nextBalance) })
-        .eq('id', wallet.id);
+        .eq('id', wallet.id)
+        .eq('user_id', WIDGET_USER_ID);
+      if (updErr) throw new Error(updErr.message);
 
       return new Response(
         JSON.stringify({

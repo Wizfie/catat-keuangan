@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoSeedData } from '../../data/seedData';
 import { evaluateNumericExpression } from '../calculator';
-import { computeBudgetStatuses, computeNetWorth, computeWeeklySpending } from '../financeCalc';
+import {
+  computeBudgetStatuses,
+  computeMonthlySummary,
+  computeNetWorth,
+  computeWeeklySpending,
+} from '../financeCalc';
+import { getPeriodMonthKey, getPeriodRange, isDateInPeriod } from '../format';
+import {
+  DEFAULT_SHOP_PROFILE,
+  computeThermalTotals,
+  parseMarketplaceTextToThermal,
+  pruneExpiredThermalHistory,
+  type ThermalHistoryEntry,
+} from '../thermalReceipt';
 import { parsePlainTextReceipt } from '../receiptParser';
 import { parseTelegramMessage } from '../telegramParser';
 
@@ -106,5 +119,153 @@ describe('Telegram Bot & Receipt Parser', () => {
     expect(parsed.totalAmount).toBe(40000);
     expect(parsed.walletId).toBe('w_gopay');
     expect(parsed.subCategoryId).toBe('sub_food_coffee');
+  });
+
+  it('parses GoPay/QRIS & BCA mobile screenshot OCR text without AI', () => {
+    const qrisText = `Pembayaran Berhasil\n22 Des 2026 14:35 WIB\nMerchant:\nFore Coffee Sudirman\nTotal Bayar\nRp 38.000\nMetode Pembayaran: GoPay\nSaldo tersisa Rp 1.202.000`;
+    const qris = parsePlainTextReceipt(qrisText, 'ss.png', 'image/png', seed.wallets, seed.categories);
+    expect(qris.type).toBe('expense');
+    expect(qris.merchant).toBe('Fore Coffee Sudirman');
+    expect(qris.totalAmount).toBe(38000);
+    expect(qris.date).toBe('2026-12-22');
+    expect(qris.time).toBe('14:35');
+    expect(qris.walletId).toBe('w_gopay');
+    expect(qris.subCategoryId).toBe('sub_food_coffee');
+
+    const incomingText = `Transfer Masuk Berhasil\n22/12/2026 09:10\nNominal\nRp 2.500.000,00\nBank BCA`;
+    const inc = parsePlainTextReceipt(incomingText, 'bca.png', 'image/png', seed.wallets, seed.categories);
+    expect(inc.type).toBe('income');
+    expect(inc.totalAmount).toBe(2500000);
+    expect(inc.date).toBe('2026-12-22');
+    expect(inc.time).toBe('09:10');
+    expect(inc.walletId).toBe('w_bca');
+
+    const pdamText = `10:09\n5G 36\nPembayaran Berhasil\nAETRA TANGERANG\n19 Des 2026 17:47 WIB\nTotal Bayar Rp 83.730`;
+    const pdam = parsePlainTextReceipt(pdamText, 'aetra.png', 'image/png', seed.wallets, seed.categories);
+    expect(pdam.merchant).toBe('AETRA TANGERANG');
+    expect(pdam.totalAmount).toBe(83730);
+    expect(pdam.date).toBe('2026-12-19');
+    expect(pdam.time).toBe('17:47');
+    expect(pdam.subCategoryId).toBe('sub_bill_water');
+  });
+});
+
+describe('Monthly Cutoff Period', () => {
+  it('computes calendar ranges when cutoff is 1 and shifted cycles when cutoff > 1', () => {
+    expect(getPeriodRange('2026-12', 1)).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(getPeriodRange('2026-12', 25)).toEqual({ start: '2026-11-25', end: '2026-12-24' });
+    expect(getPeriodRange('2027-01', 25)).toEqual({ start: '2026-12-25', end: '2027-01-24' });
+
+    expect(getPeriodMonthKey('2026-11-24', 25)).toBe('2026-11');
+    expect(getPeriodMonthKey('2026-11-25', 25)).toBe('2026-12');
+    expect(getPeriodMonthKey('2026-12-24', 25)).toBe('2026-12');
+    expect(getPeriodMonthKey('2026-12-25', 25)).toBe('2027-01');
+
+    expect(isDateInPeriod('2026-11-25', '2026-12', 25)).toBe(true);
+    expect(isDateInPeriod('2026-12-24', '2026-12', 25)).toBe(true);
+    expect(isDateInPeriod('2026-12-25', '2026-12', 25)).toBe(false);
+  });
+
+  it('aggregates monthly summary strictly within the configured cutoff cycle', () => {
+    const txs = [
+      { id: '1', type: 'expense' as const, amount: 100000, walletId: 'w_bca', date: '2026-11-24', time: '08:00', note: '', source: 'web' as const, createdAt: '', updatedAt: '' },
+      { id: '2', type: 'expense' as const, amount: 250000, walletId: 'w_bca', date: '2026-11-25', time: '08:00', note: '', source: 'web' as const, createdAt: '', updatedAt: '' },
+      { id: '3', type: 'income' as const, amount: 1000000, walletId: 'w_bca', date: '2026-12-24', time: '08:00', note: '', source: 'web' as const, createdAt: '', updatedAt: '' },
+      { id: '4', type: 'expense' as const, amount: 50000, walletId: 'w_bca', date: '2026-12-25', time: '08:00', note: '', source: 'web' as const, createdAt: '', updatedAt: '' },
+    ];
+    const dec = computeMonthlySummary(txs, '2026-12', 25);
+    expect(dec.income).toBe(1000000);
+    expect(dec.expense).toBe(250000);
+    expect(dec.transactionCount).toBe(2);
+  });
+});
+
+describe('Thermal PPOB / Bill Parser', () => {
+  it('parses AETRA Tangerang Shopee screenshot without redundant rows or SALIN noise', () => {
+    const ocr = `
+      AETRA TANGERANG
+      No. Pelanggan
+      6312959124
+      Nama Pelanggan
+      MUCHAMAD MASDUKI
+      Periode Tagihan
+      202612
+      Total Tagihan
+      Rp191.717
+      Informasi Pembayaran
+      Metode Pembayaran
+      Saldo ShopeePay
+      Tagihan
+      Rp190.717
+      Biaya Admin
+      Rp1.000
+      Total Pembayaran
+      Rp191.717
+      No. Pesanan 2797735509256527276 SALIN
+      Waktu Pemesanan 20 Des 2026 09:58
+    `;
+    const res = parseMarketplaceTextToThermal(ocr, 'aetra.jpg', 2500);
+    expect(res.kind).toBe('bill');
+    expect(res.serviceTitle).toBe('AETRA TANGERANG');
+    expect(res.orderNumber).toBe('2797735509256527276');
+    expect(res.date).toBe('2026-12-20');
+    expect(res.time).toBe('09:58');
+    expect(res.billAmount).toBe(190717);
+    expect(res.adminFee).toBe(1000);
+    expect(computeThermalTotals(res).grandTotal).toBe(191717);
+    expect(res.detailRows.map((r) => [r.label, r.value])).toEqual([
+      ['No. Pelanggan', '6312959124'],
+      ['Nama', 'MUCHAMAD MASDUKI'],
+      ['Periode', '202612'],
+    ]);
+  });
+
+  it('parses Tagihan PLN with wrapped name and applies default admin fee if missing', () => {
+    const ocr = `
+      Tagihan PLN
+      IDPEL
+      546401484816
+      Nama
+      MUSHOLLA AL-
+      ISTIQOMAH
+      Total Lembar Tagihan
+      1
+      BL/TH
+      DES26
+      RP TAG PLN
+      Rp68.886
+      Total Tagihan
+      Rp69.886
+      Deskripsi Tagihan (1 Bulan)
+      Tagihan:
+      Rp68.886
+      BL/TH:
+      DES26
+    `;
+    const res = parseMarketplaceTextToThermal(ocr, 'pln.jpg', 2500);
+    expect(res.kind).toBe('bill');
+    expect(res.serviceTitle).toBe('TAGIHAN PLN');
+    expect(res.billAmount).toBe(68886);
+    expect(res.adminFee).toBe(2500);
+    expect(computeThermalTotals(res).grandTotal).toBe(71386);
+    expect(res.detailRows.map((r) => [r.label, r.value])).toEqual([
+      ['IDPEL', '546401484816'],
+      ['Nama', 'MUSHOLLA AL-ISTIQOMAH'],
+      ['BL/TH', 'DES26'],
+    ]);
+  });
+
+  it('auto-prunes thermal receipt history older than 1 year (365 days)', () => {
+    const now = Date.parse('2026-12-22T08:00:00Z');
+    const mk = (id: string, daysAgo: number): ThermalHistoryEntry => ({
+      id,
+      printedAt: new Date(now - daysAgo * 24 * 60 * 60 * 1000).toISOString(),
+      mode: 'text',
+      paperWidth: '58',
+      fontSize: 'md',
+      profileSnapshot: DEFAULT_SHOP_PROFILE,
+    });
+    const result = pruneExpiredThermalHistory([mk('recent', 10), mk('edge', 364), mk('expired', 366)], now);
+    expect(result.map((r) => r.id)).toEqual(['recent', 'edge']);
   });
 });

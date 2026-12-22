@@ -2,6 +2,7 @@ import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { AVAILABLE_ICON_NAMES, IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
+import { Select } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { useFinanceStore } from '../store/useFinanceStore';
 import type { Category, CategoryType } from '../types/finance';
@@ -171,13 +172,19 @@ export function CategoriesView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <select value={icon} onChange={(e) => setIcon(e.target.value)} className={inputCls}>
-              {AVAILABLE_ICON_NAMES.map((ic) => (
-                <option key={ic} value={ic}>
-                  Ikon: {ic}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={icon}
+              onChange={setIcon}
+              fullWidth={false}
+              minWidthClass="min-w-[168px]"
+              menuMinWidth={200}
+              ariaLabel="Pilih ikon kategori"
+              options={AVAILABLE_ICON_NAMES.map((ic) => ({
+                value: ic,
+                label: ic,
+                icon: <IconBadge name={ic} color={color} size="xs" />,
+              }))}
+            />
             <div className="flex flex-wrap items-center gap-1.5">
               {COLORS.map((c) => (
                 <button

@@ -1,39 +1,28 @@
 import {
-  Bot,
-  Camera,
   Check,
   CloudDownload,
   CloudUpload,
   Copy,
   Loader2,
+  LogOut,
+  Radio,
   Send,
   Smartphone,
   Sparkles,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import {
   pullStateFromSupabase,
   pushStateToSupabase,
   sendTelegramDirectMessage,
+  signInSupabase,
+  signOutSupabase,
+  signUpSupabase,
 } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
-import {
-  computeBudgetStatuses,
-  computeMonthlySummary,
-  computeNetWorth,
-  computeWeeklySpending,
-} from '../utils/financeCalc';
-import { formatCompactIDR, formatIDR, getCurrentTimeStr, getTodayDateStr } from '../utils/format';
-import { parseReceiptFile } from '../utils/receiptParser';
-import { parseTelegramMessage } from '../utils/telegramParser';
-
-interface ChatMsg {
-  id: string;
-  sender: 'user' | 'bot';
-  text: string;
-  time: string;
-}
+import { computeWeeklySpending } from '../utils/financeCalc';
+import { formatCompactIDR, formatIDR } from '../utils/format';
 
 export function TelegramSyncView() {
   const {
@@ -42,42 +31,28 @@ export function TelegramSyncView() {
     transactions,
     budgets,
     reminders,
-    selectedMonth,
     integration,
+    authEmail,
+    realtimeStatus,
+    realtimeMessage,
     updateIntegration,
-    addTransaction,
     replaceAllData,
     setMobileSheetOpen,
   } = useFinanceStore();
+
+  const [authInputEmail, setAuthInputEmail] = useState('');
+  const [authInputPassword, setAuthInputPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authFeedback, setAuthFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const weekly = useMemo(() => computeWeeklySpending(transactions), [transactions]);
   const weeklyMax = useMemo(() => Math.max(...weekly.daily.map((d) => d.amount), 1), [weekly]);
   const [widgetTheme, setWidgetTheme] = useState<'light' | 'dark'>('light');
 
-  const [chatInput, setChatInput] = useState('');
-  const [chatHistory, setChatHistory] = useState<ChatMsg[]>([
-    {
-      id: 'm0',
-      sender: 'bot',
-      time: getCurrentTimeStr(),
-      text:
-        'Halo, saya Bot DompetKu.\n' +
-        'Coba ketik langsung:\n' +
-        '• -35000 kopi susu #gopay\n' +
-        '• -15k+20k makan siang bca\n' +
-        '• +2jt freelance bca\n' +
-        '• transfer 500rb bca -> bibit\n' +
-        '• /saldo, /networth, /budget, /ringkasan\n' +
-        '• Atau klik ikon kamera untuk kirim foto / file PDF struk.',
-    },
-  ]);
-
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
-  const [scanningReceipt, setScanningReceipt] = useState(false);
   const [widgetToken, setWidgetToken] = useState('');
   const [copiedWidget, setCopiedWidget] = useState(false);
-  const receiptInputRef = useRef<HTMLInputElement>(null);
 
   const handleCopyIosWidget = async () => {
     const appOrigin =
@@ -100,180 +75,6 @@ const CONFIG = {
     await navigator.clipboard.writeText(snippet);
     setCopiedWidget(true);
     setTimeout(() => setCopiedWidget(false), 2000);
-  };
-
-  const pushBotReply = (text: string) => {
-    setChatHistory((prev) => [
-      ...prev,
-      { id: `bot_${Date.now()}_${Math.random()}`, sender: 'bot', text, time: getCurrentTimeStr() },
-    ]);
-  };
-
-  const handleSimulatedChat = (rawText?: string) => {
-    const text = (rawText ?? chatInput).trim();
-    if (!text) return;
-
-    setChatHistory((prev) => [
-      ...prev,
-      { id: `usr_${Date.now()}`, sender: 'user', text, time: getCurrentTimeStr() },
-    ]);
-    if (!rawText) setChatInput('');
-
-    const parsed = parseTelegramMessage(text, wallets, categories);
-
-    if (parsed.kind === 'invalid') {
-      pushBotReply(`Format tidak dikenali: ${parsed.error}`);
-      return;
-    }
-
-    if (parsed.kind === 'command') {
-      if (parsed.command === 'saldo') {
-        const lines = wallets
-          .filter((w) => !w.archived)
-          .map((w) => `• ${w.name}: ${w.kind === 'liability' ? '-' : ''}${formatIDR(w.balance)}`);
-        pushBotReply(`Saldo Multi Dompet:\n${lines.join('\n')}`);
-        return;
-      }
-      if (parsed.command === 'networth') {
-        const nw = computeNetWorth(wallets);
-        pushBotReply(
-          `Posisi Net Worth:\n` +
-            `• Total Aset: ${formatIDR(nw.totalAssets)}\n` +
-            `• Total Liabilitas: -${formatIDR(nw.totalLiabilities)}\n` +
-            `• Net Worth: ${formatIDR(nw.netWorth)}\n` +
-            `• Rasio Utang: ${nw.debtToAssetRatio}%`
-        );
-        return;
-      }
-      if (parsed.command === 'budget') {
-        const statuses = computeBudgetStatuses(budgets, transactions, categories, selectedMonth);
-        const lines = statuses.map(
-          (s) =>
-            `[${s.status === 'exceeded' ? 'LEWAT' : s.status === 'warning' ? 'WASPADA' : 'AMAN'}] ${s.categoryName}${
-              s.subCategoryName ? ` / ${s.subCategoryName}` : ''
-            }: ${formatIDR(s.spent)} / ${formatIDR(s.budget.limit)} (${s.percent}%)`
-        );
-        pushBotReply(`Status Budget (${selectedMonth}):\n${lines.join('\n') || 'Belum ada budget.'}`);
-        return;
-      }
-      if (parsed.command === 'ringkasan') {
-        const sum = computeMonthlySummary(transactions, selectedMonth);
-        pushBotReply(
-          `Ringkasan ${selectedMonth}:\n` +
-            `• Pemasukan: ${formatIDR(sum.income)}\n` +
-            `• Pengeluaran: ${formatIDR(sum.expense)}\n` +
-            `• Arus Kas Bersih: ${formatIDR(sum.netCashflow, true)}\n` +
-            `• Savings Rate: ${sum.savingsRate}%`
-        );
-        return;
-      }
-      pushBotReply(
-        `Panduan Bot:\n` +
-          `• Catat keluar: -25000 kopi #gopay\n` +
-          `• Kalkulasi cepat: -15k*2+5k makan bca\n` +
-          `• Catat masuk: +5jt gaji bca\n` +
-          `• Transfer: transfer 1jt bca -> bibit\n` +
-          `• Bayar utang: bayar 800rb bca -> cicilan\n` +
-          `• Struk: kirim foto JPG/PNG atau file PDF struk.`
-      );
-      return;
-    }
-
-    if (parsed.kind === 'transaction' && parsed.transaction) {
-      const txIn = parsed.transaction;
-      const { triggeredAlerts } = addTransaction({
-        ...txIn,
-        date: getTodayDateStr(),
-        time: getCurrentTimeStr(),
-        source: 'telegram',
-      });
-
-      const w = wallets.find((x) => x.id === txIn.walletId);
-      const toW = txIn.toWalletId ? wallets.find((x) => x.id === txIn.toWalletId) : undefined;
-      const cat = categories.find((c) => c.id === txIn.categoryId);
-      const sub = cat?.subCategories.find((s) => s.id === txIn.subCategoryId);
-
-      let reply =
-        `Tercatat ke DompetKu:\n` +
-        `• Nominal: ${formatIDR(txIn.amount)}\n` +
-        `• Dompet: ${w?.name ?? '-'}${toW ? ` → ${toW.name}` : ''}\n` +
-        `${cat ? `• Kategori: ${cat.name}${sub ? ` / ${sub.name}` : ''}\n` : ''}` +
-        `• Catatan: ${txIn.note}`;
-
-      if (triggeredAlerts.length > 0) {
-        reply += `\n\nALERT BATAS BUDGET:\n${triggeredAlerts[0].title}\n${triggeredAlerts[0].message}`;
-      }
-      pushBotReply(reply);
-    }
-  };
-
-  const handleSimulatedReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setChatHistory((prev) => [
-      ...prev,
-      {
-        id: `usr_file_${Date.now()}`,
-        sender: 'user',
-        text: `Mengirim struk: ${file.name} (${Math.round(file.size / 1024)} KB)`,
-        time: getCurrentTimeStr(),
-      },
-    ]);
-
-    setScanningReceipt(true);
-    try {
-      const parsed = await parseReceiptFile(file, {
-        geminiApiKey: integration.geminiApiKey,
-        wallets,
-        categories,
-      });
-
-      if (parsed.totalAmount > 0 && parsed.walletId) {
-        const { triggeredAlerts } = addTransaction({
-          type: parsed.type,
-          amount: parsed.totalAmount,
-          walletId: parsed.walletId,
-          categoryId: parsed.categoryId,
-          subCategoryId: parsed.subCategoryId,
-          date: parsed.date,
-          time: parsed.time,
-          note: parsed.note,
-          merchant: parsed.merchant,
-          items: parsed.items,
-          source: 'receipt',
-          receiptMeta: { fileName: parsed.fileName, mimeType: parsed.mimeType },
-        });
-
-        const cat = categories.find((c) => c.id === parsed.categoryId);
-        const sub = cat?.subCategories.find((s) => s.id === parsed.subCategoryId);
-        const itemsText = parsed.items.length
-          ? `\nItem:\n${parsed.items.map((it) => `  - ${it.qty}× ${it.name} (${formatIDR(it.price)})`).join('\n')}`
-          : '';
-
-        let reply =
-          `Struk berhasil dibaca (${parsed.engine === 'gemini' ? 'Gemini AI' : 'Parser Lokal'}) & disimpan:\n` +
-          `• Merchant: ${parsed.merchant}\n` +
-          `• Total: ${formatIDR(parsed.totalAmount)}\n` +
-          `• Kategori: ${cat?.name ?? '-'}${sub ? ` / ${sub.name}` : ''}` +
-          itemsText;
-
-        if (triggeredAlerts.length > 0) {
-          reply += `\n\n${triggeredAlerts[0].title}\n${triggeredAlerts[0].message}`;
-        }
-        pushBotReply(reply);
-      } else {
-        pushBotReply(
-          `File "${file.name}" diterima, namun nominal belum terbaca otomatis.\n` +
-            `Isi Gemini API Key di bawah untuk OCR foto/PDF struk otomatis (gemini-4-hydrogen).`
-        );
-      }
-    } catch (err) {
-      pushBotReply(`Gagal membaca struk: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setScanningReceipt(false);
-      e.target.value = '';
-    }
   };
 
   const handlePushSupabase = async () => {
@@ -301,6 +102,39 @@ const CONFIG = {
     setSyncBusy(false);
   };
 
+  const handleAuthAction = async (mode: 'signin' | 'signup') => {
+    if (!authInputEmail.trim() || !authInputPassword) {
+      setAuthFeedback({ ok: false, text: 'Isi email dan password Supabase terlebih dahulu.' });
+      return;
+    }
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    const res =
+      mode === 'signin'
+        ? await signInSupabase(integration, authInputEmail, authInputPassword)
+        : await signUpSupabase(integration, authInputEmail, authInputPassword);
+    setAuthFeedback({ ok: res.ok, text: res.message });
+    setSyncStatus(res.message);
+    if (res.ok && res.session?.user) {
+      updateIntegration({ supabaseUserId: res.session.user.id });
+      setAuthInputPassword('');
+    }
+    setAuthBusy(false);
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    const res = await signOutSupabase(integration);
+    if (res.ok) {
+      updateIntegration({ syncEnabled: false });
+      setAuthFeedback(null);
+    } else {
+      setAuthFeedback({ ok: false, text: res.message });
+    }
+    setSyncStatus(res.message);
+    setAuthBusy(false);
+  };
+
   const handleTestRealTelegram = async () => {
     const res = await sendTelegramDirectMessage(
       integration.telegramBotToken,
@@ -315,103 +149,6 @@ const CONFIG = {
 
   return (
     <div className="space-y-4">
-      {/* Live Bot Simulator */}
-      <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xs">
-        <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-600">
-              <Bot size={16} />
-            </span>
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-sm font-semibold text-zinc-950">Simulator Bot Telegram</h2>
-              <InfoTooltip
-                align="left"
-                text="Uji input chat cepat (-25000 kopi #gopay, /saldo, /networth) atau unggah foto/PDF struk lewat ikon kamera."
-              />
-            </div>
-          </div>
-          <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700">
-            Live Test
-          </span>
-        </div>
-
-        <div className="h-72 space-y-2.5 overflow-y-auto bg-zinc-50/70 p-3.5">
-          {chatHistory.map((m) => (
-            <div key={m.id} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div
-                className={`max-w-[85%] whitespace-pre-line rounded-xl px-3 py-2 text-xs leading-relaxed ${
-                  m.sender === 'user'
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-zinc-200 bg-white text-zinc-800 shadow-2xs'
-                }`}
-              >
-                <p>{m.text}</p>
-                <span
-                  className={`mt-1 block text-right text-[10px] ${
-                    m.sender === 'user' ? 'text-blue-100' : 'text-zinc-400'
-                  }`}
-                >
-                  {m.time}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="flex gap-1.5 overflow-x-auto border-t border-zinc-100 bg-white px-3 py-2">
-          {['-35000 kopi susu #gopay', '-15k+20k makan siang bca', '/saldo', '/networth', '/budget'].map(
-            (sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => handleSimulatedChat(sample)}
-                className="shrink-0 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-              >
-                {sample}
-              </button>
-            )
-          )}
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSimulatedChat();
-          }}
-          className="flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
-        >
-          <button
-            type="button"
-            disabled={scanningReceipt}
-            onClick={() => receiptInputRef.current?.click()}
-            title="Kirim Foto Struk (JPG/PNG) atau File PDF Struk"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-white text-blue-600 shadow-2xs hover:bg-blue-50"
-          >
-            {scanningReceipt ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
-          </button>
-          <input
-            ref={receiptInputRef}
-            type="file"
-            accept="image/*,application/pdf,.txt,.json"
-            onChange={handleSimulatedReceiptUpload}
-            className="hidden"
-          />
-
-          <input
-            value={chatInput}
-            onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Ketik -25000 makan bca atau kirim foto/PDF struk..."
-            className={inputCls}
-          />
-          <button
-            type="submit"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white shadow-2xs hover:bg-blue-700"
-          >
-            <Send size={14} />
-          </button>
-        </form>
-      </section>
-
       {/* Integrations Config */}
       <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-4">
         <div className="flex items-center gap-1.5">
@@ -439,8 +176,39 @@ const CONFIG = {
           />
         </div>
 
-        <div className="space-y-2.5">
-          <h4 className="text-xs font-semibold text-zinc-700">1. Supabase Cloud Sync</h4>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <h4 className="text-xs font-semibold text-zinc-700">1. Supabase Cloud Sync & Realtime</h4>
+              <InfoTooltip
+                align="left"
+                text="Jalankan supabase/schema.sql di SQL Editor Supabase (termasuk blok Realtime di bagian bawah), lalu login dengan akun Supabase Auth agar RLS dan Auto-Sync Realtime aktif."
+              />
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                realtimeStatus === 'live'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : realtimeStatus === 'error'
+                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                    : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
+                      ? 'border-blue-200 bg-blue-50 text-blue-700'
+                      : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+              }`}
+            >
+              <Radio size={11} className={realtimeStatus === 'live' ? 'animate-pulse' : ''} />
+              {realtimeStatus === 'live'
+                ? 'Realtime Live'
+                : realtimeStatus === 'error'
+                  ? 'Error'
+                  : realtimeStatus === 'connecting'
+                    ? 'Menyambungkan...'
+                    : realtimeStatus === 'syncing'
+                      ? 'Sinkronisasi...'
+                      : 'Offline / Lokal'}
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               value={integration.supabaseUrl}
@@ -455,13 +223,109 @@ const CONFIG = {
               placeholder="Supabase Publishable / Anon Key"
               className={inputCls}
             />
-            <input
-              value={integration.supabaseUserId}
-              onChange={(e) => updateIntegration({ supabaseUserId: e.target.value })}
-              placeholder="User UUID (dari Supabase Auth)"
-              className={`${inputCls} sm:col-span-2`}
-            />
           </div>
+
+          {/* Supabase Auth Box (required for strict RLS + Realtime) */}
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2">
+            {authEmail ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 text-xs">
+                  <p className="font-semibold text-zinc-900 truncate">Masuk sebagai {authEmail}</p>
+                  <p className="truncate font-mono text-[11px] text-zinc-500">
+                    UUID: {integration.supabaseUserId || '-'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleSignOut}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                >
+                  <LogOut size={12} /> Keluar
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] font-medium text-zinc-600">
+                  Login Supabase Auth (wajib agar RLS & Realtime berjalan aman)
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="email"
+                    value={authInputEmail}
+                    onChange={(e) => setAuthInputEmail(e.target.value)}
+                    placeholder="Email akun Supabase"
+                    className={inputCls}
+                  />
+                  <input
+                    type="password"
+                    value={authInputPassword}
+                    onChange={(e) => setAuthInputPassword(e.target.value)}
+                    placeholder="Password"
+                    className={inputCls}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => handleAuthAction('signin')}
+                    className="h-8 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {authBusy ? 'Memproses...' : 'Masuk'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => handleAuthAction('signup')}
+                    className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 shadow-2xs hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    Daftar Akun Baru
+                  </button>
+                </div>
+                {authFeedback && (
+                  <p
+                    className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium ${
+                      authFeedback.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-rose-200 bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {authFeedback.text}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-xs">
+            <div className="min-w-0">
+              <p className="font-medium text-zinc-900">Aktifkan Auto-Sync Realtime</p>
+              <p className="text-[11px] text-zinc-500">
+                Setiap perubahan lokal otomatis dikirim ke Supabase & perubahan dari Bot/HP langsung masuk live.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              disabled={!authEmail && !integration.syncEnabled}
+              checked={integration.syncEnabled}
+              onChange={(e) => updateIntegration({ syncEnabled: e.target.checked })}
+              className="h-4 w-4 shrink-0 rounded border-zinc-300 text-blue-600 focus:ring-blue-600 disabled:opacity-40"
+            />
+          </label>
+
+          {realtimeMessage && (
+            <div
+              className={`rounded-md border px-3 py-2 text-[11px] ${
+                realtimeStatus === 'error'
+                  ? 'border-rose-200 bg-rose-50/70 text-rose-700'
+                  : 'border-zinc-200 bg-zinc-50/70 text-zinc-600'
+              }`}
+            >
+              {realtimeMessage}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

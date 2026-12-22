@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0" />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Struk Thermal" />
+    <meta name="description" content="Alat standalone cetak struk thermal 58mm/80mm dari screenshot Shopee, Tokopedia, TikTok Shop, atau platform lain lengkap dengan riwayat reprint." />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <title>Cetak Struk Thermal — Standalone</title>
+    <script>
+      try {
+        if (localStorage.getItem('thermal_theme_v1') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="bg-zinc-50 text-zinc-950 antialiased selection:bg-blue-100 selection:text-blue-900">
+    <div id="thermal-root"></div>
+    <script type="module" src="/src/thermal-main.tsx"></script>
+  </body>
+</html>

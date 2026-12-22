@@ -52,12 +52,18 @@ export function IconBadge({
 }: {
   name: string;
   color?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
 }) {
   const Icon = ICON_MAP[name] ?? Tag;
   const dims =
-    size === 'sm' ? 'h-7 w-7 rounded-md' : size === 'lg' ? 'h-10 w-10 rounded-lg' : 'h-8 w-8 rounded-lg';
-  const iconSize = size === 'sm' ? 14 : size === 'lg' ? 18 : 15;
+    size === 'xs'
+      ? 'h-5 w-5 rounded-[5px]'
+      : size === 'sm'
+        ? 'h-7 w-7 rounded-md'
+        : size === 'lg'
+          ? 'h-10 w-10 rounded-lg'
+          : 'h-8 w-8 rounded-lg';
+  const iconSize = size === 'xs' ? 12 : size === 'sm' ? 14 : size === 'lg' ? 18 : 15;
 
   return (
     <span

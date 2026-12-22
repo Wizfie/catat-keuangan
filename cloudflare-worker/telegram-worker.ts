@@ -9,10 +9,28 @@
 
 export interface Env {
   TELEGRAM_BOT_TOKEN: string;
-  TELEGRAM_WEBHOOK_SECRET?: string;
+  TELEGRAM_WEBHOOK_SECRET: string;
+  ALLOWED_TELEGRAM_CHAT_IDS?: string;
   GEMINI_API_KEY: string;
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
+}
+
+function escHtml(text: string): string {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
 }
 
 const RECEIPT_SCHEMA = {
@@ -79,10 +97,12 @@ export default {
       return new Response('DompetKu Cloudflare Telegram Worker Ready');
     }
 
-    if (env.TELEGRAM_WEBHOOK_SECRET) {
-      if (request.headers.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_WEBHOOK_SECRET) {
-        return new Response('Unauthorized', { status: 401 });
-      }
+    if (!env.TELEGRAM_WEBHOOK_SECRET) {
+      return new Response('Webhook secret not configured', { status: 500 });
+    }
+    const provided = request.headers.get('x-telegram-bot-api-secret-token') ?? '';
+    if (!timingSafeEqualStr(provided, env.TELEGRAM_WEBHOOK_SECRET)) {
+      return new Response('Unauthorized', { status: 401 });
     }
 
     const update = (await request.json()) as { message?: Record<string, unknown> };
@@ -96,10 +116,32 @@ export default {
     if (!msg?.chat?.id) return new Response('ok');
 
     const chatId = msg.chat.id;
+    const allowedSet = new Set(
+      (env.ALLOWED_TELEGRAM_CHAT_IDS ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => /^-?\d+$/.test(s))
+    );
+    if (allowedSet.size > 0 && !allowedSet.has(String(chatId))) {
+      return new Response('ok');
+    }
     const text = (msg.text ?? msg.caption ?? '').trim();
 
     if (text.startsWith('/link ')) {
       const userId = text.replace('/link ', '').trim();
+      if (!/^[0-9a-f-]{32,36}$/i.test(userId)) {
+        await sendTelegram(env, chatId, '❌ Format UUID tidak valid.');
+        return new Response('ok');
+      }
+      const existing = (await supabaseRest(
+        env,
+        `telegram_links?user_id=eq.${encodeURIComponent(userId)}&select=telegram_chat_id`
+      )) as Array<{ telegram_chat_id: number }>;
+      const otherLinked = Array.isArray(existing) && existing.some((r) => Number(r.telegram_chat_id) !== chatId);
+      if (otherLinked && !allowedSet.has(String(chatId))) {
+        await sendTelegram(env, chatId, '⛔ Akun ini sudah tertaut ke Chat ID lain.');
+        return new Response('ok');
+      }
       await supabaseRest(env, 'telegram_links', 'POST', { telegram_chat_id: chatId, user_id: userId });
       await sendTelegram(env, chatId, `✅ Chat ID <code>${chatId}</code> tertaut ke DompetKu!`);
       return new Response('ok');
@@ -198,7 +240,7 @@ export default {
         await sendTelegram(
           env,
           chatId,
-          `✅ Struk <b>${parsed.merchant}</b> sebesar <b>Rp ${amount.toLocaleString('id-ID')}</b> berhasil disimpan ke ${w.name}!`
+          `✅ Struk <b>${escHtml(String(parsed.merchant ?? 'Struk'))}</b> sebesar <b>Rp ${amount.toLocaleString('id-ID')}</b> berhasil disimpan ke ${escHtml(w.name)}!`
         );
       }
       return new Response('ok');

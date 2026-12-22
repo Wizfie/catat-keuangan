@@ -1,6 +1,8 @@
-import { Download, FileSpreadsheet, FileText, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { CalendarClock, Download, FileSpreadsheet, FileText, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
+import { Select } from '../components/Select';
+import { pushStateToSupabase } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import {
   exportBackupJSON,
@@ -8,7 +10,7 @@ import {
   exportToExcel,
   exportToPrintablePDF,
 } from '../utils/exportReport';
-import { formatMonthLabel } from '../utils/format';
+import { formatPeriodRangeLabel } from '../utils/format';
 
 export function ReportsView() {
   const {
@@ -18,7 +20,12 @@ export function ReportsView() {
     budgets,
     reminders,
     selectedMonth,
+    monthCutoffDay,
+    setMonthCutoffDay,
+    integration,
+    authEmail,
     replaceAllData,
+    updateIntegration,
     loadDemoData,
     resetEmptyData,
   } = useFinanceStore();
@@ -27,7 +34,25 @@ export function ReportsView() {
   const [status, setStatus] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const payload = { monthKey: selectedMonth, wallets, categories, transactions, budgets, reminders };
+  const cutoffOptions = useMemo(
+    () =>
+      Array.from({ length: 28 }, (_, i) => {
+        const d = i + 1;
+        const suffix = d === 1 ? ' (Awal bulan / kalender)' : d === 25 ? ' (Umum tanggal gajian)' : '';
+        return { value: String(d), label: `Tanggal ${d}${suffix}` };
+      }),
+    []
+  );
+
+  const payload = {
+    monthKey: selectedMonth,
+    cutoffDay: monthCutoffDay,
+    wallets,
+    categories,
+    transactions,
+    budgets,
+    reminders,
+  };
   const allMonths = scope === 'all';
 
   const handleImportJSON = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -41,7 +66,31 @@ export function ReportsView() {
         throw new Error('Format file backup JSON tidak valid.');
       }
       replaceAllData(data);
-      setStatus(`Restore berhasil: ${data.transactions.length} transaksi & ${data.wallets.length} dompet.`);
+
+      if (integration.syncEnabled && authEmail) {
+        const nextBundle = {
+          wallets: data.wallets ?? wallets,
+          categories: data.categories ?? categories,
+          transactions: data.transactions ?? transactions,
+          budgets: data.budgets ?? budgets,
+          reminders: data.reminders ?? reminders,
+        };
+        const res = await pushStateToSupabase(integration, nextBundle);
+        if (res.ok) {
+          updateIntegration({ lastSyncedAt: new Date().toISOString() });
+          setStatus(
+            `Restore berhasil & tersinkron ke Supabase: ${nextBundle.transactions.length} transaksi & ${nextBundle.wallets.length} dompet.`
+          );
+        } else {
+          setStatus(
+            `Restore lokal berhasil (${data.transactions.length} transaksi), namun sync Supabase gagal: ${res.message}`
+          );
+        }
+      } else {
+        setStatus(
+          `Restore lokal berhasil: ${data.transactions.length} transaksi & ${data.wallets.length} dompet.`
+        );
+      }
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Gagal import JSON.');
     } finally {
@@ -68,7 +117,7 @@ export function ReportsView() {
                 scope === 'month' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
               }`}
             >
-              {formatMonthLabel(selectedMonth)}
+              {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
             </button>
             <button
               type="button"
@@ -142,6 +191,58 @@ export function ReportsView() {
       </section>
 
       <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <CalendarClock size={15} className="text-blue-600" />
+            <h3 className="text-sm font-semibold text-zinc-900">Pengaturan Cutoff Bulanan</h3>
+            <InfoTooltip
+              align="left"
+              text="Tentukan tanggal awal siklus bulanan (misal tanggal gajian 25). Periode Desember 2026 dengan cutoff 25 mencakup 25 Nov – 24 Des 2026."
+            />
+          </div>
+          <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+            {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="sm:w-64">
+            <Select
+              value={String(monthCutoffDay)}
+              onChange={(v) => {
+                const day = Number(v);
+                setMonthCutoffDay(day);
+                setStatus(`Cutoff bulanan diubah ke tanggal ${day}.`);
+              }}
+              ariaLabel="Tanggal cutoff bulanan"
+              options={cutoffOptions}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[1, 15, 20, 25, 28].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  setMonthCutoffDay(d);
+                  setStatus(`Cutoff bulanan diubah ke tanggal ${d}.`);
+                }}
+                className={`h-8 rounded-md border px-2.5 text-xs font-medium transition ${
+                  monthCutoffDay === d
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                }`}
+              >
+                Tgl {d}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="text-[11px] text-zinc-500">
+          Berlaku untuk ringkasan Beranda, Budget, Analitik, filter Riwayat Transaksi, dan Export laporan. Tersimpan otomatis di browser Anda.
+        </p>
+      </section>
+
+      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-3">
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-semibold text-zinc-900">Backup & Data Lokal</h3>
           <InfoTooltip
@@ -185,8 +286,11 @@ export function ReportsView() {
           <button
             type="button"
             onClick={() => {
+              if (!window.confirm('Reset semua data lokal menjadi kosong? Pastikan sudah Backup JSON terlebih dahulu.')) {
+                return;
+              }
               resetEmptyData();
-              setStatus('Data direset kosong.');
+              setStatus('Data lokal direset kosong. Jika Supabase Realtime aktif, klik Push atau matikan Auto-Sync agar data cloud tidak tertimpa/tertarik kembali.');
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 shadow-2xs hover:bg-rose-50"
           >

@@ -20,6 +20,18 @@ import { parseReceiptFile } from '../utils/receiptParser';
 import { CalculatedAmountInput } from './CalculatedAmountInput';
 import { IconBadge } from './IconBadge';
 import { InfoTooltip } from './InfoTooltip';
+import { Select, type SelectOption } from './Select';
+
+const WALLET_SUBTYPE_LABEL: Record<string, string> = {
+  cash: 'Tunai',
+  bank: 'Rekening Bank',
+  ewallet: 'E-Wallet',
+  savings: 'Tabungan',
+  investment: 'Investasi',
+  credit_card: 'Kartu Kredit',
+  loan: 'Pinjaman',
+  installment: 'Cicilan / PayLater',
+};
 
 interface QuickEntryPanelProps {
   onSuccess?: () => void;
@@ -50,6 +62,30 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
     liabilityWallets[0]?.id ?? activeWallets[1]?.id ?? activeWallets[0]?.id ?? ''
   );
 
+  const buildWalletOptions = (pool: typeof activeWallets): SelectOption[] => {
+    const ordered = [...pool].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'asset' ? -1 : 1));
+    const hasBoth = ordered.some((w) => w.kind === 'asset') && ordered.some((w) => w.kind === 'liability');
+    return ordered.map((w) => ({
+      value: w.id,
+      label: w.name,
+      description: WALLET_SUBTYPE_LABEL[w.subType] ?? w.subType,
+      trailing: (
+        <span className={w.kind === 'liability' ? 'text-rose-600' : 'text-zinc-600'}>
+          {w.kind === 'liability' ? '-' : ''}
+          {formatIDR(w.balance)}
+        </span>
+      ),
+      icon: <IconBadge name={w.icon} color={w.color} size="xs" />,
+      group: hasBoth ? (w.kind === 'asset' ? 'Aset' : 'Liabilitas') : undefined,
+    }));
+  };
+
+  const walletOptions = useMemo(() => buildWalletOptions(activeWallets), [activeWallets]);
+  const toWalletOptions = useMemo(
+    () => buildWalletOptions(txType === 'debt_payment' && liabilityWallets.length ? liabilityWallets : activeWallets),
+    [activeWallets, liabilityWallets, txType]
+  );
+
   const filteredCategories = useMemo(
     () => categories.filter((c) => c.type === (txType === 'income' ? 'income' : 'expense')),
     [categories, txType]
@@ -66,6 +102,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
   const [source, setSource] = useState<'web' | 'receipt'>('web');
 
   const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState<string>('');
   const [quickSubName, setQuickSubName] = useState('');
   const [showQuickSub, setShowQuickSub] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err' | 'warn'; text: string } | null>(null);
@@ -137,6 +174,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
     const file = e.target.files?.[0];
     if (!file) return;
     setScanning(true);
+    setScanStatus('Menyiapkan...');
     setFeedback(null);
 
     try {
@@ -144,6 +182,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         geminiApiKey: integration.geminiApiKey,
         wallets: activeWallets,
         categories,
+        onProgress: (pct, status) => setScanStatus(pct > 0 ? `${status} ${pct}%` : status),
       });
 
       setTxType(parsed.type);
@@ -163,20 +202,28 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         summary: `${parsed.merchant} (${parsed.items.length} item)`,
       });
 
+      const engineLabel =
+        parsed.engine === 'gemini'
+          ? 'AI Gemini'
+          : parsed.engine === 'tesseract-ocr'
+            ? 'OCR Lokal (Tesseract.js)'
+            : 'Parser Lokal';
+
       setFeedback({
-        kind: parsed.engine === 'gemini' ? 'ok' : 'warn',
+        kind: parsed.totalAmount > 0 ? 'ok' : 'warn',
         text:
-          parsed.engine === 'gemini'
-            ? `Struk dibaca AI Gemini (${parsed.merchant} • ${formatIDR(parsed.totalAmount)}). Silakan cek & simpan.`
-            : `File "${file.name}" terbaca via parser lokal. Isi Gemini API Key di tab Bot/Sync untuk OCR foto/PDF otomatis.`,
+          parsed.totalAmount > 0
+            ? `Screenshot dibaca via ${engineLabel} (${parsed.merchant} • ${formatIDR(parsed.totalAmount)}). Silakan cek & simpan.`
+            : `Screenshot diproses via ${engineLabel}, namun nominal belum terbaca jelas. Silakan isi manual.`,
       });
     } catch (err) {
       setFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Gagal membaca file struk.',
+        text: err instanceof Error ? err.message : 'Gagal membaca gambar screenshot.',
       });
     } finally {
       setScanning(false);
+      setScanStatus('');
       e.target.value = '';
     }
   };
@@ -291,13 +338,13 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
             {scanning ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
           </span>
           <div className="flex items-center gap-1.5 min-w-0">
-            <p className="truncate text-xs font-medium text-zinc-900">Scan Struk</p>
+            <p className="truncate text-xs font-medium text-zinc-900">Scan Screenshot</p>
             <InfoTooltip
               align="left"
               text={
                 integration.geminiApiKey
-                  ? 'Upload foto (JPG/PNG) atau PDF struk untuk ekstraksi otomatis dengan Gemini AI.'
-                  : 'Upload foto, PDF, atau TXT struk. Tambahkan Gemini API Key di Bot & Sync untuk OCR otomatis.'
+                  ? 'Upload screenshot bukti transfer/pembayaran (PNG/JPG/WebP) untuk ekstraksi otomatis dengan Gemini AI.'
+                  : 'Upload screenshot bukti transfer/pembayaran (PNG/JPG/WebP). Diproses 100% lokal & gratis di browser dengan Tesseract.js (tanpa API key).'
               }
             />
           </div>
@@ -308,12 +355,12 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
           onClick={() => fileInputRef.current?.click()}
           className="h-7 shrink-0 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-60"
         >
-          {scanning ? 'Membaca...' : 'Pilih File'}
+          {scanning ? scanStatus || 'Membaca...' : 'Pilih Gambar'}
         </button>
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*,application/pdf,.txt,.json"
+          accept="image/*"
           onChange={handleReceiptUpload}
           className="hidden"
         />
@@ -348,18 +395,29 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
 
       {/* Wallets */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div>
+        <div className={txType === 'transfer' || txType === 'debt_payment' ? '' : 'sm:col-span-2'}>
           <label className="mb-1 block text-[11px] font-medium text-zinc-500">
             {txType === 'transfer' || txType === 'debt_payment' ? 'Dari Dompet' : 'Dompet'}
           </label>
-          <select value={walletId} onChange={(e) => setWalletId(e.target.value)} className={inputCls}>
-            {activeWallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name} ({w.kind === 'liability' ? 'Utang: ' : ''}
-                {formatIDR(w.balance)})
-              </option>
-            ))}
-          </select>
+          <Select
+            value={walletId}
+            onChange={setWalletId}
+            options={walletOptions}
+            placeholder="Pilih dompet"
+            ariaLabel={txType === 'transfer' || txType === 'debt_payment' ? 'Dari Dompet' : 'Dompet'}
+            menuMinWidth={250}
+            renderValue={(opt) => (
+              <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2">
+                  {opt.icon}
+                  <span className="truncate">{opt.label}</span>
+                </span>
+                {!(txType === 'transfer' || txType === 'debt_payment') && opt.trailing && (
+                  <span className="shrink-0 text-[11px] font-medium tabular-nums">{opt.trailing}</span>
+                )}
+              </span>
+            )}
+          />
         </div>
 
         {(txType === 'transfer' || txType === 'debt_payment') && (
@@ -367,13 +425,15 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
             <label className="mb-1 block text-[11px] font-medium text-zinc-500">
               {txType === 'debt_payment' ? 'Liabilitas Dibayar' : 'Ke Dompet'}
             </label>
-            <select value={toWalletId} onChange={(e) => setToWalletId(e.target.value)} className={inputCls}>
-              {(txType === 'debt_payment' && liabilityWallets.length ? liabilityWallets : activeWallets).map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name} ({formatIDR(w.balance)})
-                </option>
-              ))}
-            </select>
+            <Select
+              value={toWalletId}
+              onChange={setToWalletId}
+              options={toWalletOptions}
+              placeholder="Pilih tujuan"
+              ariaLabel={txType === 'debt_payment' ? 'Liabilitas Dibayar' : 'Ke Dompet'}
+              menuMinWidth={250}
+              align="end"
+            />
           </div>
         )}
       </div>
