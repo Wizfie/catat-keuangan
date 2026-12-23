@@ -155,7 +155,22 @@ interface FinanceStore {
   resetEmptyData: () => void;
 }
 
-const seed = createDemoSeedData();
+function createInitialWallets(): Wallet[] {
+  const iso = new Date().toISOString();
+  return [
+    {
+      id: 'w_cash_default',
+      name: 'Dompet Tunai',
+      kind: 'asset',
+      subType: 'cash',
+      balance: 0,
+      color: '#10b981',
+      icon: 'Banknote',
+      createdAt: iso,
+      updatedAt: iso,
+    },
+  ];
+}
 
 const envSupabaseUrl =
   typeof import.meta !== 'undefined' ? (import.meta.env?.VITE_SUPABASE_URL as string | undefined) ?? '' : '';
@@ -195,31 +210,12 @@ function upsertById<T extends { id: string }>(list: T[], item: T, prepend = fals
 export const useFinanceStore = create<FinanceStore>()(
   persist(
     (set, get) => ({
-      wallets: seed.wallets,
-      categories: seed.categories,
-      transactions: seed.transactions,
-      budgets: seed.budgets,
-      reminders: seed.reminders,
-      alerts: [
-        {
-          id: 'alert_init_coffee',
-          severity: 'danger',
-          title: 'Budget Kopi & Jajan Melampaui Batas!',
-          message: 'Pengeluaran Kopi & Jajan bulan ini Rp 345.000 (115% dari batas Rp 300.000).',
-          createdAt: new Date().toISOString(),
-          read: false,
-          budgetId: 'b_coffee',
-        },
-        {
-          id: 'alert_init_food',
-          severity: 'warning',
-          title: 'Budget Makanan & Minuman Mendekati Batas',
-          message: 'Sudah terpakai 87% dari batas Rp 2.500.000 bulan ini.',
-          createdAt: new Date().toISOString(),
-          read: false,
-          budgetId: 'b_food',
-        },
-      ],
+      wallets: createInitialWallets(),
+      categories: DEFAULT_CATEGORIES,
+      transactions: [],
+      budgets: [],
+      reminders: [],
+      alerts: [],
       integration: DEFAULT_INTEGRATION,
       realtimeStatus: 'idle',
       realtimeMessage: null,
@@ -707,13 +703,24 @@ export const useFinanceStore = create<FinanceStore>()(
         })),
 
       replaceAllData: (data) =>
-        set((s) => ({
-          wallets: data.wallets ?? s.wallets,
-          categories: data.categories ?? s.categories,
-          transactions: data.transactions ?? s.transactions,
-          budgets: data.budgets ?? s.budgets,
-          reminders: data.reminders ?? s.reminders,
-        })),
+        set((s) => {
+          const nextBudgets = data.budgets ?? s.budgets;
+          const validBudgetIds = new Set(nextBudgets.map((b) => b.id));
+          const cleanedAlerts = s.alerts.filter(
+            (a) =>
+              a.id !== 'alert_init_coffee' &&
+              a.id !== 'alert_init_food' &&
+              (!a.budgetId || validBudgetIds.has(a.budgetId))
+          );
+          return {
+            wallets: data.wallets ?? s.wallets,
+            categories: data.categories ?? s.categories,
+            transactions: data.transactions ?? s.transactions,
+            budgets: nextBudgets,
+            reminders: data.reminders ?? s.reminders,
+            alerts: cleanedAlerts,
+          };
+        }),
 
       loadDemoData: () => {
         const fresh = createDemoSeedData();
@@ -728,21 +735,8 @@ export const useFinanceStore = create<FinanceStore>()(
       },
 
       resetEmptyData: () => {
-        const iso = new Date().toISOString();
         set({
-          wallets: [
-            {
-              id: 'w_cash_default',
-              name: 'Dompet Tunai',
-              kind: 'asset',
-              subType: 'cash',
-              balance: 0,
-              color: '#10b981',
-              icon: 'Banknote',
-              createdAt: iso,
-              updatedAt: iso,
-            },
-          ],
+          wallets: createInitialWallets(),
           categories: DEFAULT_CATEGORIES,
           transactions: [],
           budgets: [],
@@ -789,9 +783,21 @@ export const useFinanceStore = create<FinanceStore>()(
         };
         const mergedCutoff =
           typeof p.monthCutoffDay === 'number' ? clampCutoffDay(p.monthCutoffDay) : current.monthCutoffDay;
+        const nextBudgets = Array.isArray(p.budgets) ? p.budgets : current.budgets;
+        const validBudgetIds = new Set(nextBudgets.map((b) => b.id));
+        const cleanedAlerts = Array.isArray(p.alerts)
+          ? p.alerts.filter(
+              (a) =>
+                a &&
+                a.id !== 'alert_init_coffee' &&
+                a.id !== 'alert_init_food' &&
+                (!a.budgetId || validBudgetIds.has(a.budgetId))
+            )
+          : [];
         return {
           ...current,
           ...p,
+          alerts: cleanedAlerts,
           monthCutoffDay: mergedCutoff,
           activeTab: p.activeTab && validTabs.includes(p.activeTab) ? p.activeTab : current.activeTab,
           selectedMonth:

@@ -5,7 +5,7 @@
 // 1. Install app gratis "Scriptable" di App Store.
 // 2. Buat Script baru -> paste seluruh kode ini -> isi APP_URL, WIDGET_API_URL, dan WIDGET_TOKEN.
 // 3. Di Home Screen iPhone, tekan lama -> tombol (+) -> pilih Scriptable (ukuran Small atau Medium).
-// 4. Tap widget -> pilih script "DompetKu". Tap widget untuk langsung membuka Catat Cepat!
+// 4. Tap widget -> pilih script "DompetKu". (Tanpa redirect browser; atur "When Interacting" sesuai kebutuhan.)
 
 const CONFIG = {
   // URL deploy DompetKu Anda
@@ -41,61 +41,85 @@ function formatBarValue(num) {
   return String(Math.round(n));
 }
 
+function formatTimeHHMM(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function emptyWeekData() {
+  const days = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+  return {
+    thisWeekTotal: 0,
+    lastWeekTotal: 0,
+    deltaPercent: null,
+    txCount: 0,
+    updatedAt: null,
+    daily: days.map((day) => ({ day, amount: 0, isToday: false })),
+  };
+}
+
 async function loadData() {
   const fm = FileManager.local();
   const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILE);
 
+  const tokenMissing =
+    !CONFIG.WIDGET_TOKEN || CONFIG.WIDGET_TOKEN.includes("GANTI_DENGAN");
+  const urlInvalid =
+    !CONFIG.WIDGET_API_URL || CONFIG.WIDGET_API_URL.includes("PROJECT_REF");
+
+  if (tokenMissing || urlInvalid) {
+    return {
+      data: emptyWeekData(),
+      offline: true,
+      errorLabel: tokenMissing ? "Token belum diisi" : "URL belum diisi",
+    };
+  }
+
+  let errorLabel = null;
   try {
-    if (
-      !CONFIG.WIDGET_API_URL.includes("PROJECT_REF") &&
-      CONFIG.WIDGET_TOKEN &&
-      !CONFIG.WIDGET_TOKEN.includes("GANTI_DENGAN")
-    ) {
-      const req = new Request(CONFIG.WIDGET_API_URL);
-      req.headers = { "x-widget-token": CONFIG.WIDGET_TOKEN };
-      req.timeoutInterval = 8;
-      const json = await req.loadJSON();
+    const req = new Request(CONFIG.WIDGET_API_URL);
+    req.headers = { "x-widget-token": CONFIG.WIDGET_TOKEN };
+    req.timeoutInterval = 10;
+    const raw = await req.loadString();
+    const status = req.response ? req.response.statusCode : 0;
+
+    if (status === 200) {
+      const json = JSON.parse(raw);
       if (json && typeof json.thisWeekTotal === "number") {
         fm.writeString(path, JSON.stringify(json));
-        return { data: json, offline: false };
+        return { data: json, offline: false, errorLabel: null };
       }
+      errorLabel = "Data invalid";
+    } else if (status === 401) {
+      errorLabel = "Error 401: Cek token";
+    } else if (status === 500) {
+      errorLabel = "Error 500: Cek Secrets";
+    } else {
+      errorLabel = status ? `HTTP ${status}` : "Gagal terhubung";
     }
   } catch (_) {
-    // Fallback ke cache lokal jika offline
+    errorLabel = "Offline";
   }
 
   if (fm.fileExists(path)) {
-    return { data: JSON.parse(fm.readString(path)), offline: true };
+    try {
+      const cached = JSON.parse(fm.readString(path));
+      if (cached && typeof cached.thisWeekTotal === "number") {
+        return { data: cached, offline: true, errorLabel };
+      }
+    } catch (_) {
+      // ignore corrupted cache
+    }
   }
 
-  // Fallback preview awal sebelum API diisi
-  return {
-    offline: true,
-    data: {
-      thisWeekTotal: 885000,
-      lastWeekTotal: 1020000,
-      deltaPercent: -13,
-      txCount: 6,
-      daily: [
-        { day: "Sen", amount: 145000, isToday: false },
-        { day: "Sel", amount: 95000, isToday: false },
-        { day: "Rab", amount: 210000, isToday: false },
-        { day: "Kam", amount: 120000, isToday: false },
-        { day: "Jum", amount: 185000, isToday: false },
-        { day: "Sab", amount: 85000, isToday: false },
-        { day: "Min", amount: 45000, isToday: true },
-      ],
-    },
-  };
-}
-
-function createQuickAddUrl() {
-  const base = CONFIG.APP_URL.replace(/\/+$/, "");
-  return `${base}/?action=add`;
+  return { data: emptyWeekData(), offline: true, errorLabel };
 }
 
 async function buildWidget() {
-  const { data } = await loadData();
+  const { data, offline, errorLabel } = await loadData();
   const isMedium =
     config.widgetFamily === "medium" || config.widgetFamily === "large";
 
@@ -105,15 +129,15 @@ async function buildWidget() {
   const fg = Color.dynamic(new Color("#09090b"), new Color("#fafafa"));
   const muted = Color.dynamic(new Color("#71717a"), new Color("#a1a1aa"));
   const blue = new Color("#2563eb");
-  const blueSoft = Color.dynamic(new Color("#eff6ff"), new Color("#172554"));
   const rose = new Color("#e11d48");
   const emerald = new Color("#059669");
 
   const w = new ListWidget();
   w.backgroundColor = bg;
-  w.setPadding(14, 14, 14, 14);
-  // Tap seluruh widget langsung membuka Catat Cepat
-  w.url = createQuickAddUrl();
+  w.setPadding(14, 15, 14, 15);
+  // Ask iOS to refresh the widget roughly every 15 minutes.
+  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+  // Display-only widget: no w.url so tapping does not open Chrome/Safari.
 
   // Header row
   const header = w.addStack();
@@ -123,31 +147,26 @@ async function buildWidget() {
   brand.font = Font.semiboldSystemFont(12);
   brand.textColor = blue;
 
-  header.addSpacer(6);
-
-  const badge = header.addStack();
-  badge.backgroundColor = surface;
-  badge.cornerRadius = 5;
-  badge.setPadding(2, 6, 2, 6);
-  const badgeText = badge.addText("Minggu Ini");
-  badgeText.font = Font.mediumSystemFont(10);
-  badgeText.textColor = muted;
-
   header.addSpacer();
 
-  if (isMedium) {
-    // Tombol "+ Catat Cepat" di sisi kanan atas untuk Medium Widget
-    const cta = header.addStack();
-    cta.backgroundColor = blue;
-    cta.cornerRadius = 6;
-    cta.setPadding(4, 9, 4, 9);
-    cta.url = createQuickAddUrl();
-    const ctaTxt = cta.addText("+ Catat Cepat");
-    ctaTxt.font = Font.semiboldSystemFont(11);
-    ctaTxt.textColor = Color.white();
-  }
+  const badge = header.addStack();
+  badge.backgroundColor = errorLabel
+    ? Color.dynamic(new Color("#fff1f2"), new Color("#3f121e"))
+    : surface;
+  badge.cornerRadius = 5;
+  badge.setPadding(2, 7, 2, 7);
+  const badgeText = badge.addText(
+    errorLabel
+      ? errorLabel
+      : offline
+        ? "Offline"
+        : `Update ${formatTimeHHMM(data.updatedAt)}`,
+  );
+  badgeText.font = Font.mediumSystemFont(9);
+  badgeText.textColor = errorLabel ? rose : muted;
+  badgeText.lineLimit = 1;
 
-  w.addSpacer(8);
+  w.addSpacer(isMedium ? 10 : 0);
 
   // Main body
   if (isMedium) {
@@ -162,15 +181,15 @@ async function buildWidget() {
     lbl.font = Font.mediumSystemFont(11);
     lbl.textColor = muted;
 
-    left.addSpacer(2);
+    left.addSpacer(3);
 
     const amt = left.addText(formatIDR(data.thisWeekTotal));
-    amt.font = Font.boldSystemFont(21);
+    amt.font = Font.boldSystemFont(24);
     amt.textColor = fg;
     amt.minimumScaleFactor = 0.7;
     amt.lineLimit = 1;
 
-    left.addSpacer(4);
+    left.addSpacer(5);
 
     const meta = left.addStack();
     meta.centerAlignContent();
@@ -192,7 +211,7 @@ async function buildWidget() {
     // Right column: 7-day flat bar chart (Sen - Min) with nominal above each bar
     const chart = row.addStack();
     chart.bottomAlignContent();
-    chart.spacing = 4;
+    chart.spacing = 5;
 
     const daily = Array.isArray(data.daily) ? data.daily : [];
     const maxVal = Math.max(...daily.map((d) => Number(d.amount) || 0), 1);
@@ -215,16 +234,16 @@ async function buildWidget() {
       }
 
       const ratio = (Number(d.amount) || 0) / maxVal;
-      const barH = Math.max(4, Math.round(ratio * 32));
+      const barH = Math.max(5, Math.round(ratio * 48));
 
       const bar = col.addStack();
-      bar.size = new Size(12, barH);
-      bar.cornerRadius = 3;
+      bar.size = new Size(14, barH);
+      bar.cornerRadius = 4;
       bar.backgroundColor = d.isToday
         ? blue
         : Color.dynamic(new Color("#dbeafe"), new Color("#1e3a8a"));
 
-      col.addSpacer(3);
+      col.addSpacer(4);
 
       const dayTxt = col.addText(d.day.slice(0, 2));
       dayTxt.font = d.isToday
@@ -233,37 +252,40 @@ async function buildWidget() {
       dayTxt.textColor = d.isToday ? blue : muted;
     }
   } else {
-    // Small Widget layout
-    const amt = w.addText(formatCompact(data.thisWeekTotal));
-    amt.font = Font.boldSystemFont(22);
-    amt.textColor = fg;
-    amt.minimumScaleFactor = 0.75;
-    amt.lineLimit = 1;
+    // Small Widget layout (clean & spacious without CTA button)
+    w.addSpacer();
+
+    const lbl = w.addText("Pengeluaran");
+    lbl.font = Font.mediumSystemFont(11);
+    lbl.textColor = muted;
 
     w.addSpacer(3);
 
+    const amt = w.addText(formatCompact(data.thisWeekTotal));
+    amt.font = Font.boldSystemFont(26);
+    amt.textColor = fg;
+    amt.minimumScaleFactor = 0.65;
+    amt.lineLimit = 1;
+
+    w.addSpacer(5);
+
     const sub = w.addText(
       data.deltaPercent !== null && data.deltaPercent !== undefined
-        ? `${data.deltaPercent > 0 ? "+" : ""}${data.deltaPercent}% vs minggu lalu`
+        ? `${data.deltaPercent > 0 ? "+" : ""}${data.deltaPercent}% vs mgg lalu`
         : `${data.txCount || 0} transaksi minggu ini`,
     );
-    sub.font = Font.mediumSystemFont(10);
+    sub.font = Font.mediumSystemFont(11);
     sub.textColor =
       data.deltaPercent > 0 ? rose : data.deltaPercent < 0 ? emerald : muted;
 
-    w.addSpacer();
+    if (data.deltaPercent !== null && data.deltaPercent !== undefined) {
+      w.addSpacer(2);
+      const trx = w.addText(`${data.txCount || 0} transaksi`);
+      trx.font = Font.regularSystemFont(10);
+      trx.textColor = muted;
+    }
 
-    // Bottom full-width flat blue CTA pill
-    const cta = w.addStack();
-    cta.backgroundColor = blueSoft;
-    cta.cornerRadius = 7;
-    cta.setPadding(6, 10, 6, 10);
-    cta.centerAlignContent();
-    cta.addSpacer();
-    const ctaTxt = cta.addText("+ Catat Cepat");
-    ctaTxt.font = Font.semiboldSystemFont(11);
-    ctaTxt.textColor = blue;
-    cta.addSpacer();
+    w.addSpacer();
   }
 
   return w;
