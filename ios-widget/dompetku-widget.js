@@ -8,11 +8,12 @@
 // 4. Tap widget -> pilih script "DompetKu". Tap widget untuk langsung membuka Catat Cepat!
 
 const CONFIG = {
-  // Ganti dengan URL deploy DompetKu Anda (GitHub Pages atau Cloudflare Pages)
-  APP_URL: "https://username.github.io/catatan-keuangan/",
-  // Ganti dengan URL Edge Function widget-summary Supabase Anda
-  WIDGET_API_URL: "https://PROJECT_REF.supabase.co/functions/v1/widget-summary",
-  // Ganti dengan WIDGET_TOKEN yang Anda pasang di Supabase secrets
+  // URL deploy DompetKu Anda
+  APP_URL: "https://wallet.wizion.id",
+  // URL Edge Function widget-summary Supabase Anda
+  WIDGET_API_URL:
+    "https://rccsslajopljcyaxrtor.supabase.co/functions/v1/widget-summary",
+  // Ganti dengan WIDGET_TOKEN yang Anda pasang di Supabase Edge Functions Secrets
   WIDGET_TOKEN: "GANTI_DENGAN_WIDGET_TOKEN_ANDA",
 };
 
@@ -25,7 +26,8 @@ function formatIDR(num) {
 
 function formatCompact(num) {
   const n = Math.abs(Number(num) || 0);
-  if (n >= 1_000_000) return "Rp " + (n / 1_000_000).toFixed(1).replace(".", ",") + " jt";
+  if (n >= 1_000_000)
+    return "Rp " + (n / 1_000_000).toFixed(1).replace(".", ",") + " jt";
   if (n >= 1_000) return "Rp " + Math.round(n / 1_000) + " rb";
   return "Rp " + Math.round(n);
 }
@@ -33,7 +35,8 @@ function formatCompact(num) {
 function formatBarValue(num) {
   const n = Math.abs(Number(num) || 0);
   if (n === 0) return "";
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(".0", "") + "jt";
+  if (n >= 1_000_000)
+    return (n / 1_000_000).toFixed(1).replace(".0", "") + "jt";
   if (n >= 1_000) return Math.round(n / 1_000) + "k";
   return String(Math.round(n));
 }
@@ -43,8 +46,13 @@ async function loadData() {
   const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILE);
 
   try {
-    if (!CONFIG.WIDGET_API_URL.includes("PROJECT_REF")) {
-      const req = new Request(`${CONFIG.WIDGET_API_URL}?token=${encodeURIComponent(CONFIG.WIDGET_TOKEN)}`);
+    if (
+      !CONFIG.WIDGET_API_URL.includes("PROJECT_REF") &&
+      CONFIG.WIDGET_TOKEN &&
+      !CONFIG.WIDGET_TOKEN.includes("GANTI_DENGAN")
+    ) {
+      const req = new Request(CONFIG.WIDGET_API_URL);
+      req.headers = { "x-widget-token": CONFIG.WIDGET_TOKEN };
       req.timeoutInterval = 8;
       const json = await req.loadJSON();
       if (json && typeof json.thisWeekTotal === "number") {
@@ -88,7 +96,8 @@ function createQuickAddUrl() {
 
 async function buildWidget() {
   const { data } = await loadData();
-  const isMedium = config.widgetFamily === "medium" || config.widgetFamily === "large";
+  const isMedium =
+    config.widgetFamily === "medium" || config.widgetFamily === "large";
 
   // Flat minimalist shadcn-style colors (no gradients!)
   const bg = Color.dynamic(new Color("#ffffff"), new Color("#09090b"));
@@ -167,7 +176,9 @@ async function buildWidget() {
     meta.centerAlignContent();
     if (data.deltaPercent !== null && data.deltaPercent !== undefined) {
       const isUp = data.deltaPercent > 0;
-      const deltaTxt = meta.addText(`${isUp ? "+" : ""}${data.deltaPercent}% vs mgg lalu`);
+      const deltaTxt = meta.addText(
+        `${isUp ? "+" : ""}${data.deltaPercent}% vs mgg lalu`,
+      );
       deltaTxt.font = Font.mediumSystemFont(10);
       deltaTxt.textColor = isUp ? rose : emerald;
       meta.addSpacer(6);
@@ -194,7 +205,9 @@ async function buildWidget() {
       const valLabel = formatBarValue(d.amount);
       if (valLabel) {
         const valTxt = col.addText(valLabel);
-        valTxt.font = d.isToday ? Font.boldSystemFont(8) : Font.mediumSystemFont(8);
+        valTxt.font = d.isToday
+          ? Font.boldSystemFont(8)
+          : Font.mediumSystemFont(8);
         valTxt.textColor = d.isToday ? blue : muted;
         valTxt.lineLimit = 1;
         valTxt.minimumScaleFactor = 0.7;
@@ -207,12 +220,16 @@ async function buildWidget() {
       const bar = col.addStack();
       bar.size = new Size(12, barH);
       bar.cornerRadius = 3;
-      bar.backgroundColor = d.isToday ? blue : Color.dynamic(new Color("#dbeafe"), new Color("#1e3a8a"));
+      bar.backgroundColor = d.isToday
+        ? blue
+        : Color.dynamic(new Color("#dbeafe"), new Color("#1e3a8a"));
 
       col.addSpacer(3);
 
       const dayTxt = col.addText(d.day.slice(0, 2));
-      dayTxt.font = d.isToday ? Font.boldSystemFont(9) : Font.mediumSystemFont(9);
+      dayTxt.font = d.isToday
+        ? Font.boldSystemFont(9)
+        : Font.mediumSystemFont(9);
       dayTxt.textColor = d.isToday ? blue : muted;
     }
   } else {
@@ -228,7 +245,7 @@ async function buildWidget() {
     const sub = w.addText(
       data.deltaPercent !== null && data.deltaPercent !== undefined
         ? `${data.deltaPercent > 0 ? "+" : ""}${data.deltaPercent}% vs minggu lalu`
-        : `${data.txCount || 0} transaksi minggu ini`
+        : `${data.txCount || 0} transaksi minggu ini`,
     );
     sub.font = Font.mediumSystemFont(10);
     sub.textColor =
