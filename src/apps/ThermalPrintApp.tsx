@@ -364,10 +364,17 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
           },
         });
         setData(parsed);
+        const engineTxt =
+          parsed.engineLabel ??
+          (parsed.engine === 'gemini'
+            ? 'Gemini AI'
+            : parsed.engine === 'deepseek'
+              ? 'DeepSeek AI'
+              : 'OCR lokal');
         setScanStatus(
           parsed.kind === 'bill'
-            ? `Terbaca sebagai Tagihan (${parsed.serviceTitle}) via ${parsed.engine === 'gemini' ? 'Gemini AI' : 'OCR lokal'}. Baris duplikat otomatis dirapikan.`
-            : `Terbaca sebagai Order Barang (${parsed.items.length} item) via ${parsed.engine === 'gemini' ? 'Gemini AI' : 'OCR lokal'}.`
+            ? `Terbaca sebagai Tagihan (${parsed.serviceTitle}) via ${engineTxt}. Baris duplikat otomatis dirapikan.`
+            : `Terbaca sebagai Order Barang (${parsed.items.length} item) via ${engineTxt}.`
         );
       } catch (err) {
         setScanError(err instanceof Error ? err.message : 'Gagal membaca screenshot.');
@@ -1063,9 +1070,11 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         </p>
                         <p className="mt-0.5 text-[11px] text-zinc-500">
                           {mode === 'text'
-                            ? geminiKey.trim()
-                              ? 'Gemini AI aktif — otomatis deteksi PPOB/Order & rapikan baris duplikat.'
-                              : 'OCR lokal gratis aktif — otomatis deteksi AETRA/PDAM/PLN & hapus duplikat.'
+                            ? cloudInfo.connected
+                              ? 'AI server (Gemini → DeepSeek) aktif + fallback OCR lokal gratis.'
+                              : geminiKey.trim()
+                                ? 'Gemini AI aktif — otomatis deteksi PPOB/Order & rapikan baris duplikat.'
+                                : 'OCR lokal gratis aktif — otomatis deteksi AETRA/PDAM/PLN & hapus duplikat.'
                             : 'Gambar dicetak pas ke lebar kertas 58mm / 80mm.'}
                         </p>
                         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
@@ -1301,22 +1310,22 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           className={inputCls}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className={labelCls}>Tanggal</label>
                         <input
                           type="date"
                           value={data.date}
                           onChange={(e) => setData((d) => ({ ...d, date: e.target.value }))}
-                          className={inputCls}
+                          className={`${inputCls} min-w-0 max-w-full appearance-none`}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className={labelCls}>Jam</label>
                         <input
                           type="time"
                           value={data.time}
                           onChange={(e) => setData((d) => ({ ...d, time: e.target.value }))}
-                          className={inputCls}
+                          className={`${inputCls} min-w-0 max-w-full appearance-none`}
                         />
                       </div>
                       <div>

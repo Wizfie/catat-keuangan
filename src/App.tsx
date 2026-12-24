@@ -495,7 +495,7 @@ export default function App() {
             }`}
           >
             {/* Left Sidebar (shadcn Dashboard style) */}
-            <aside className="sticky top-[4.75rem] h-[calc(100vh-6rem)]">
+            <aside className="sticky top-[4.75rem] flex h-[calc(100vh-6rem)] flex-col justify-between">
               <nav className="space-y-0.5">
                 <p className="px-2.5 pb-1.5 text-[11px] font-medium text-zinc-400">Menu</p>
                 {NAV_ITEMS.map((item) => {
@@ -541,6 +541,10 @@ export default function App() {
                   })}
                 </div>
               </nav>
+
+              <p className="px-2.5 pt-4 text-[10px] font-medium text-zinc-400 tabular-nums">
+                DompetKu v{__APP_VERSION__}
+              </p>
             </aside>
 
             {/* Center Primary Content */}
@@ -828,6 +832,10 @@ export default function App() {
                   })}
                 </div>
               </div>
+
+              <p className="mt-3 border-t border-zinc-100 pt-2.5 text-center text-[10px] font-medium text-zinc-400 tabular-nums">
+                DompetKu v{__APP_VERSION__}
+              </p>
             </div>
           </div>
         )}

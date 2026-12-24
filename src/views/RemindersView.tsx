@@ -167,9 +167,9 @@ export function RemindersView() {
               menuMinWidth={250}
             />
 
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jam</label>
-              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} />
+              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputCls} min-w-0 max-w-full appearance-none`} />
             </div>
 
             {type !== 'daily_log' && (

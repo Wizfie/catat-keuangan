@@ -180,6 +180,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
     try {
       const parsed = await parseReceiptFile(file, {
         geminiApiKey: integration.geminiApiKey,
+        integration,
         wallets: activeWallets,
         categories,
         onProgress: (pct, status) => setScanStatus(pct > 0 ? `${status} ${pct}%` : status),
@@ -203,11 +204,14 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       });
 
       const engineLabel =
-        parsed.engine === 'gemini'
+        parsed.engineLabel ??
+        (parsed.engine === 'gemini'
           ? 'AI Gemini'
-          : parsed.engine === 'tesseract-ocr'
-            ? 'OCR Lokal (Tesseract.js)'
-            : 'Parser Lokal';
+          : parsed.engine === 'deepseek'
+            ? 'AI DeepSeek'
+            : parsed.engine === 'tesseract-ocr'
+              ? 'OCR Lokal (Tesseract.js)'
+              : 'Parser Lokal');
 
       setFeedback({
         kind: parsed.totalAmount > 0 ? 'ok' : 'warn',
@@ -539,13 +543,13 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
 
       {/* Date, Time & Note */}
       <div className="grid grid-cols-2 gap-2">
-        <div>
+        <div className="min-w-0">
           <label className="mb-1 block text-[11px] font-medium text-zinc-500">Tanggal</label>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} min-w-0 max-w-full appearance-none`} />
         </div>
-        <div>
+        <div className="min-w-0">
           <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jam</label>
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} />
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputCls} min-w-0 max-w-full appearance-none`} />
         </div>
       </div>
 

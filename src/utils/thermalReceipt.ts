@@ -1,3 +1,4 @@
+import { callReceiptAiEdge } from '../services/receiptAiClient';
 import { formatNumber, getCurrentTimeStr, getTodayDateStr } from './format';
 import {
   extractAmountFromLine,
@@ -74,7 +75,8 @@ export interface ThermalReceiptData {
   boldFooter: boolean;
   note: string;
   rawText?: string;
-  engine?: 'gemini' | 'tesseract-ocr' | 'manual';
+  engine?: 'gemini' | 'deepseek' | 'tesseract-ocr' | 'manual';
+  engineLabel?: string;
 }
 
 export interface ThermalImageOptions {
@@ -844,39 +846,8 @@ export async function parseScreenshotForThermal(
   }
 
   const fallbackAdmin = Math.max(0, options.defaultAdminFee ?? 0);
-  const apiKey = options.geminiApiKey?.trim();
-
-  if (apiKey && mime.startsWith('image/')) {
-    options.onProgress?.(25, 'Membaca dengan AI Gemini...');
-    const base64Data = await fileToBase64(file);
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-        'Api-Revision': '2026-05-20',
-      },
-      body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
-        input: [
-          { type: 'image', data: base64Data, mime_type: mime },
-          {
-            type: 'text',
-            text: 'Ekstrak screenshot tagihan/struk (PLN, PDAM, AETRA, BPJS, atau pesanan Shopee/Tokopedia) untuk cetak thermal. Hapus informasi duplikat (misal Total Tagihan muncul dua kali, Tagihan diulang di Deskripsi, atau tombol SALIN). Untuk tagihan PPOB set kind=bill, masukkan field unik ke detail_rows (IDPEL/No. Pelanggan, Nama, Periode/BL/TH), taruh tagihan pokok di bill_amount, biaya admin di admin_fee.',
-          },
-        ],
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: THERMAL_AI_SCHEMA,
-        },
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`Gemini gagal (${res.status}). Kosongkan API key untuk pakai OCR lokal gratis.`);
-    }
-    const payload = (await res.json()) as Record<string, unknown>;
-    const parsed = JSON.parse(extractTextFromInteraction(payload)) as {
+  const mapParsedThermal = (
+    parsed: {
       kind?: ThermalReceiptKind;
       service_title?: string;
       platform?: string;
@@ -895,8 +866,10 @@ export async function parseScreenshotForThermal(
       shipping_fee?: number;
       discount?: number;
       total_amount?: number;
-    };
-
+    },
+    engine: 'gemini' | 'deepseek',
+    engineLabel?: string
+  ): ThermalReceiptData => {
     const parsedAdmin = Math.max(0, Math.round(Number(parsed.admin_fee) || 0));
     const kind: ThermalReceiptKind = parsed.kind === 'order' ? 'order' : 'bill';
     const detailRows: ThermalDetailRow[] = (parsed.detail_rows ?? []).map((r) => ({
@@ -945,8 +918,65 @@ export async function parseScreenshotForThermal(
       boldStatus: true,
       boldFooter: false,
       note: '',
-      engine: 'gemini',
+      engine,
+      engineLabel,
     };
+  };
+
+  // 1) Preferred secure path: Supabase Edge Function `receipt-ai` (Gemini -> DeepSeek Vision)
+  if (mime.startsWith('image/')) {
+    const normalizedMime = ['image/jpeg', 'image/png', 'image/webp'].includes(mime.toLowerCase())
+      ? mime.toLowerCase()
+      : 'image/jpeg';
+    options.onProgress?.(20, 'Membaca dengan AI server (Gemini / DeepSeek)...');
+    const base64Data = await fileToBase64(file);
+    const edgeRes = await callReceiptAiEdge({
+      mode: 'thermal',
+      base64: base64Data,
+      mimeType: normalizedMime,
+    });
+    if (edgeRes.ok) {
+      return mapParsedThermal(edgeRes.data as Parameters<typeof mapParsedThermal>[0], edgeRes.engine, edgeRes.engineLabel);
+    }
+    if (edgeRes.error !== 'Belum login Supabase' && edgeRes.error !== 'Offline') {
+      console.warn('receipt-ai thermal fallback ke OCR lokal:', edgeRes.error);
+    }
+  }
+
+  // 2) Legacy optional browser Gemini key fallback
+  const apiKey = options.geminiApiKey?.trim();
+  if (apiKey && mime.startsWith('image/')) {
+    options.onProgress?.(25, 'Membaca dengan AI Gemini...');
+    const base64Data = await fileToBase64(file);
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'Api-Revision': '2026-05-20',
+      },
+      body: JSON.stringify({
+        model: 'gemini-4-hydrogen',
+        input: [
+          { type: 'image', data: base64Data, mime_type: mime },
+          {
+            type: 'text',
+            text: 'Ekstrak screenshot tagihan/struk (PLN, PDAM, AETRA, BPJS, atau pesanan Shopee/Tokopedia) untuk cetak thermal. Hapus informasi duplikat (misal Total Tagihan muncul dua kali, Tagihan diulang di Deskripsi, atau tombol SALIN). Untuk tagihan PPOB set kind=bill, masukkan field unik ke detail_rows (IDPEL/No. Pelanggan, Nama, Periode/BL/TH), taruh tagihan pokok di bill_amount, biaya admin di admin_fee.',
+          },
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: THERMAL_AI_SCHEMA,
+        },
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Gemini gagal (${res.status}). Kosongkan API key untuk pakai OCR lokal gratis.`);
+    }
+    const payload = (await res.json()) as Record<string, unknown>;
+    const parsed = JSON.parse(extractTextFromInteraction(payload)) as Parameters<typeof mapParsedThermal>[0];
+    return mapParsedThermal(parsed, 'gemini', 'Gemini AI');
   }
 
   const ocrText = await runTesseractOcr(file, options.onProgress);

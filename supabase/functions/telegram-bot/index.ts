@@ -5,8 +5,9 @@
 //   - Interactive inline buttons: [↩️ Batal] [💳 Dompet] [🏷️ Kategori] (callback_query)
 //   - Automatic budget alerts on text & screenshot expenses
 //   - Screenshot / Image OCR:
-//       1) Gemini AI (if GEMINI_API_KEY is set)
-//       2) OCR.space Engine 2 non-AI fallback (if OCR_SPACE_API_KEY is set)
+//       1) Gemini AI (if GEMINI_API_KEY is set: gemini-4-hydrogen retry 1x -> gemini-2.5-flash)
+//       2) DeepSeek Vision via Aria Router (if ARIA_ROUTER_API_KEY is set: deepseek-flash -> v4-flash -> v4.1-flash-1017)
+//       3) OCR.space Engine 2 non-AI fallback (if OCR_SPACE_API_KEY is set)
 //
 // Deploy: verify_jwt = false (Telegram webhook authenticates via TELEGRAM_WEBHOOK_SECRET)
 // Secrets:
@@ -14,6 +15,8 @@
 //   TELEGRAM_WEBHOOK_SECRET (optional, recommended)
 //   OCR_SPACE_API_KEY (optional, free non-AI OCR 25k/mo at ocr.space)
 //   GEMINI_API_KEY (optional, AI structured receipt parsing)
+//   ARIA_ROUTER_API_KEY (optional, DeepSeek vision fallback via router.ariaseta.com)
+//   ARIA_ROUTER_MODEL (optional, default: deepseek-flash)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 
@@ -26,6 +29,17 @@ const ALLOWED_CHAT_IDS = new Set(
     .filter((s) => /^-?\d+$/.test(s))
 );
 const GEMINI_API_KEY = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
+const ARIA_ROUTER_API_KEY = (Deno.env.get('ARIA_ROUTER_API_KEY') ?? '').trim();
+const ARIA_ROUTER_MODEL = (Deno.env.get('ARIA_ROUTER_MODEL') ?? 'deepseek-flash').trim();
+const ARIA_ROUTER_BASE_URL = 'https://router.ariaseta.com/v1';
+const DEEPSEEK_VISION_MODELS = Array.from(
+  new Set([
+    ARIA_ROUTER_MODEL || 'deepseek-flash',
+    'deepseek-flash',
+    'deepseek-v4-flash',
+    'deepseek-v4.1-flash-1017',
+  ])
+);
 const OCR_SPACE_API_KEY = (Deno.env.get('OCR_SPACE_API_KEY') ?? '').trim();
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -497,45 +511,143 @@ async function extractWithOcrSpace(base64: string, mimeType: string, caption: st
   return parseOcrTextScreenshot(text, caption, defaultDate, defaultTime);
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseJsonLoose(raw: string): Record<string, unknown> {
+  const unfenced = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const parsed = JSON.parse(unfenced);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Respon model bukan objek JSON.');
+  }
+  return parsed as Record<string, unknown>;
+}
+
 async function extractWithGemini(base64: string, mimeType: string, categoryNames: string[], caption = ''): Promise<ReceiptParsed> {
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const prompt = `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Setiap item sertakan: name, qty, price (harga TOTAL baris dalam Rupiah bulat, bukan harga satuan), dan category_hint (pilih yang paling sesuai dari kategori tersedia). Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.`;
+
+  // 1a) Primary: gemini-4-hydrogen via /v1beta/interactions (retry 1x on 503/429)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Api-Revision': '2026-05-20' },
+      body: JSON.stringify({
+        model: 'gemini-4-hydrogen',
+        input: [
+          { type: 'image', data: base64, mime_type: mimeType },
+          { type: 'text', text: prompt },
+        ],
+        response_format: { type: 'text', mime_type: 'application/json', schema: RECEIPT_SCHEMA },
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { output_text?: string; steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
+      let rawJson = data.output_text ?? '';
+      if (!rawJson && Array.isArray(data.steps)) {
+        for (let i = data.steps.length - 1; i >= 0; i--) {
+          const step = data.steps[i];
+          if (step?.type === 'model_output' && Array.isArray(step.content)) {
+            rawJson = step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
+            if (rawJson) break;
+          }
+        }
+      }
+      const parsed = parseJsonLoose(rawJson) as unknown as ReceiptParsed;
+      return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: 'Gemini AI (4-hydrogen)' };
+    }
+    const errText = await res.text();
+    if ((res.status === 503 || res.status === 429) && attempt === 0) {
+      console.warn(`gemini-4-hydrogen ${res.status}, retrying once...`);
+      await sleep(900);
+      continue;
+    }
+    console.error(`gemini-4-hydrogen failed (${res.status}): ${errText.slice(0, 220)}`);
+    break;
+  }
+
+  // 1b) Fallback: gemini-2.5-flash via generateContent
+  const fbRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Api-Revision': '2026-05-20' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
     body: JSON.stringify({
-      model: 'gemini-4-hydrogen',
-      input: [
-        { type: 'image', data: base64, mime_type: mimeType },
-        { type: 'text', text: `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Setiap item sertakan: name, qty, price (harga TOTAL baris dalam Rupiah bulat, bukan harga satuan), dan category_hint (pilih yang paling sesuai dari kategori tersedia). Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.` },
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inline_data: { mime_type: mimeType, data: base64 } },
+            { text: `${prompt}\n\nBalas HANYA JSON valid sesuai schema berikut tanpa markdown:\n${JSON.stringify(RECEIPT_SCHEMA)}` },
+          ],
+        },
       ],
-      response_format: { type: 'text', mime_type: 'application/json', schema: RECEIPT_SCHEMA },
+      generationConfig: { responseMimeType: 'application/json' },
     }),
   });
-  if (!res.ok) throw new Error(`Gemini API error (${res.status}): ${await res.text()}`);
-  const data = (await res.json()) as { output_text?: string; steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
-  let rawJson = data.output_text ?? '';
-  if (!rawJson && Array.isArray(data.steps)) {
-    for (let i = data.steps.length - 1; i >= 0; i--) {
-      const step = data.steps[i];
-      if (step?.type === 'model_output' && Array.isArray(step.content)) {
-        rawJson = step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
-        if (rawJson) break;
+  if (!fbRes.ok) throw new Error(`Gemini API error (${fbRes.status}): ${(await fbRes.text()).slice(0, 220)}`);
+  const fbData = (await fbRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+  const fbRaw = (fbData.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('\n').trim();
+  const parsed = parseJsonLoose(fbRaw) as unknown as ReceiptParsed;
+  return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: 'Gemini AI (2.5-flash)' };
+}
+
+async function extractWithAriaDeepSeek(base64: string, mimeType: string, categoryNames: string[], caption = ''): Promise<ReceiptParsed> {
+  const prompt = `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Setiap item sertakan: name, qty, price (harga TOTAL baris dalam Rupiah bulat, bukan harga satuan), dan category_hint (pilih yang paling sesuai dari kategori tersedia). Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.\n\nIkuti struktur JSON ini:\n${JSON.stringify(RECEIPT_SCHEMA)}`;
+  let lastErr: unknown = new Error('DeepSeek Aria Router gagal.');
+
+  for (const model of DEEPSEEK_VISION_MODELS) {
+    try {
+      const res = await fetch(`${ARIA_ROUTER_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ARIA_ROUTER_API_KEY}` },
+        body: JSON.stringify({
+          model,
+          reasoning_effort: 'low',
+          max_tokens: 1500,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: 'Kamu adalah ekstraktor data struk Indonesia yang akurat. Balas HANYA satu objek JSON valid tanpa markdown.' },
+            { role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } }] },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        lastErr = new Error(`${model} (${res.status}): ${errText.slice(0, 220)}`);
+        console.error('Aria Router failed:', lastErr);
+        if (res.status === 401 || res.status === 402) throw lastErr;
+        continue;
       }
+      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }> };
+      const rawContent = data.choices?.[0]?.message?.content;
+      const contentStr = Array.isArray(rawContent) ? rawContent.map((p) => p.text ?? '').join('\n') : String(rawContent ?? '');
+      const parsed = parseJsonLoose(contentStr) as unknown as ReceiptParsed;
+      return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: `DeepSeek AI (${model})` };
+    } catch (err) {
+      lastErr = err;
+      if (err instanceof Error && /\((401|402)\)/.test(err.message)) throw err;
     }
   }
-  const parsed = JSON.parse(rawJson);
-  return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: 'Gemini AI' };
+  throw lastErr;
 }
 
 async function extractScreenshotSmart(base64: string, mimeType: string, categoryNames: string[], caption: string, defaultDate: string, defaultTime: string): Promise<ReceiptParsed> {
-  if (!GEMINI_API_KEY && !OCR_SPACE_API_KEY) {
-    throw new Error('Isi salah satu secret di Supabase Edge Functions: OCR_SPACE_API_KEY (non-AI, gratis di ocr.space) atau GEMINI_API_KEY.');
+  if (!GEMINI_API_KEY && !ARIA_ROUTER_API_KEY && !OCR_SPACE_API_KEY) {
+    throw new Error('Isi salah satu secret di Supabase Edge Functions: GEMINI_API_KEY, ARIA_ROUTER_API_KEY, atau OCR_SPACE_API_KEY.');
   }
   if (GEMINI_API_KEY) {
     try {
       return await extractWithGemini(base64, mimeType, categoryNames, caption);
     } catch (err) {
+      console.error('Gemini failed, trying next fallback:', err);
+      if (!ARIA_ROUTER_API_KEY && !OCR_SPACE_API_KEY) throw err;
+    }
+  }
+  if (ARIA_ROUTER_API_KEY) {
+    try {
+      return await extractWithAriaDeepSeek(base64, mimeType, categoryNames, caption);
+    } catch (err) {
+      console.error('Aria DeepSeek failed, falling back to OCR.space:', err);
       if (!OCR_SPACE_API_KEY) throw err;
-      console.error('Gemini failed, falling back to OCR.space:', err);
     }
   }
   return await extractWithOcrSpace(base64, mimeType, caption, defaultDate, defaultTime);
@@ -808,6 +920,20 @@ function buildTwoColKeyboard(items: InlineButton[], backData: string): InlineMar
   return { inline_keyboard: rows };
 }
 
+function formatTxDisplayNote(tx: Pick<TxRow, 'merchant' | 'note'>): string {
+  const merchant = (tx.merchant ?? '').trim();
+  const note = (tx.note ?? '').trim();
+  if (!merchant) return note || '-';
+  if (!note) return merchant;
+  const ml = merchant.toLowerCase();
+  const nl = note.toLowerCase();
+  if (ml === nl) return note;
+  if (nl === `screenshot ${ml}` || nl === `struk ${ml}` || nl.includes(ml)) {
+    return nl === `screenshot ${ml}` || nl === `struk ${ml}` ? merchant : note;
+  }
+  return `${merchant} — ${note}`;
+}
+
 function formatTxCard(tx: TxRow, wallets: WalletRow[], categories: CategoryRow[], budgetAlert = '', heading?: string): string {
   const wallet = wallets.find((w) => w.id === tx.wallet_id);
   const toWallet = tx.to_wallet_id ? wallets.find((w) => w.id === tx.to_wallet_id) : undefined;
@@ -818,7 +944,7 @@ function formatTxCard(tx: TxRow, wallets: WalletRow[], categories: CategoryRow[]
   if (tx.type === 'debt_payment') return `💳 <b>${heading ?? 'Pembayaran Liabilitas'}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Rute: ${escHtml(wallet?.name ?? '-')} → ${escHtml(toWallet?.name ?? '-')}\n• Sisa utang: ${formatIDR(toWallet ? Number(toWallet.balance) : 0)}`;
   const balLabel = wallet ? (wallet.kind === 'liability' ? `utang ${formatIDR(Number(wallet.balance))}` : `sisa ${formatIDR(Number(wallet.balance))}`) : '';
   const catLabel = cat ? `${escHtml(cat.name)}${sub ? ` / ${escHtml(sub.name)}` : ''}` : '-';
-  return `${tx.type === 'income' ? '📈' : '✅'} <b>${heading ?? (tx.type === 'income' ? 'Pemasukan Tercatat' : 'Pengeluaran Tercatat')}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Catatan: ${escHtml(tx.merchant ? `${tx.merchant} — ${tx.note}` : tx.note)}\n• Dompet: ${escHtml(wallet?.name ?? '-')}${balLabel ? ` <i>(${balLabel})</i>` : ''}\n• Kategori: ${catLabel}${budgetAlert ? `\n${budgetAlert}` : ''}`;
+  return `${tx.type === 'income' ? '📈' : '✅'} <b>${heading ?? (tx.type === 'income' ? 'Pemasukan Tercatat' : 'Pengeluaran Tercatat')}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Catatan: ${escHtml(formatTxDisplayNote(tx))}\n• Dompet: ${escHtml(wallet?.name ?? '-')}${balLabel ? ` <i>(${balLabel})</i>` : ''}\n• Kategori: ${catLabel}${budgetAlert ? `\n${budgetAlert}` : ''}`;
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -923,6 +1049,7 @@ Deno.serve(async (req) => {
         telegramWebhookSecret: Boolean(TELEGRAM_WEBHOOK_SECRET),
         allowedChatIds: ALLOWED_CHAT_IDS.size > 0,
         geminiApiKey: Boolean(GEMINI_API_KEY),
+        ariaRouterApiKey: Boolean(ARIA_ROUTER_API_KEY),
         ocrSpaceApiKey: Boolean(OCR_SPACE_API_KEY),
         linked: Boolean(linkRow?.telegram_chat_id),
         linkedChatId: linkRow?.telegram_chat_id ? String(linkRow.telegram_chat_id) : null,
@@ -1261,7 +1388,11 @@ Deno.serve(async (req) => {
 
   if (hasPhoto || supportedDoc) {
     try {
-      const waitMsg = GEMINI_API_KEY ? '🔍 Membaca screenshot (Gemini AI)...' : '🔍 Membaca screenshot (OCR.space)...';
+      const waitMsg = GEMINI_API_KEY
+        ? '🔍 Membaca screenshot (Gemini AI)...'
+        : ARIA_ROUTER_API_KEY
+          ? '🔍 Membaca screenshot (DeepSeek AI)...'
+          : '🔍 Membaca screenshot (OCR.space)...';
       await sendTelegram(chatId, waitMsg);
       const fileId = hasPhoto ? msg.photo[msg.photo.length - 1].file_id : doc!.file_id!;
       const mimeType = hasPhoto ? 'image/jpeg' : doc!.mime_type!;

@@ -64,6 +64,7 @@ export function TelegramSyncView() {
     telegramWebhookSecret: boolean;
     allowedChatIds: boolean;
     geminiApiKey: boolean;
+    ariaRouterApiKey?: boolean;
     ocrSpaceApiKey: boolean;
     linked: boolean;
     linkedChatId: string | null;
@@ -238,10 +239,10 @@ const CONFIG = {
         <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
-              <Sparkles size={14} className="text-blue-600" /> AI Baca Struk (Gemini / OCR)
+              <Sparkles size={14} className="text-blue-600" /> AI Baca Struk (Gemini → DeepSeek → OCR)
               <InfoTooltip
                 align="left"
-                text="Untuk keamanan, GEMINI_API_KEY dan OCR_SPACE_API_KEY disimpan hanya di Supabase Edge Functions Secrets. Di browser otomatis memakai OCR lokal gratis Tesseract.js."
+                text="Semua API key disimpan aman hanya di Supabase Edge Functions Secrets. Web app & bot memakai urutan: Gemini AI → DeepSeek Vision (Aria Router) → OCR gratis."
               />
             </div>
             <span
@@ -255,9 +256,10 @@ const CONFIG = {
               {hasLegacyGemini ? 'Key Lokal Ada' : 'Server Secrets / OCR Lokal'}
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {[
               { label: 'GEMINI_API_KEY', value: serverSecrets?.geminiApiKey },
+              { label: 'ARIA_ROUTER_API_KEY', value: serverSecrets?.ariaRouterApiKey },
               { label: 'OCR_SPACE_API_KEY', value: serverSecrets?.ocrSpaceApiKey },
             ].map((item) => (
               <div
@@ -280,7 +282,7 @@ const CONFIG = {
             ))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
-            <span>Di browser otomatis memakai OCR lokal gratis Tesseract.js.</span>
+            <span>Saat login Supabase, web app otomatis memakai AI server (receipt-ai) tanpa expose key, lalu fallback Tesseract.js jika offline.</span>
             {hasLegacyGemini && (
               <button
                 type="button"

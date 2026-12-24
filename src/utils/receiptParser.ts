@@ -1,4 +1,5 @@
-import type { Category, ReceiptItem, Wallet } from '../types/finance';
+import { callReceiptAiEdge } from '../services/receiptAiClient';
+import type { Category, IntegrationConfig, ReceiptItem, Wallet } from '../types/finance';
 import { getCurrentTimeStr, getTodayDateStr } from './format';
 import { matchCategoryByText, matchWalletByText } from './telegramParser';
 
@@ -15,7 +16,8 @@ export interface ParsedReceiptResult {
   items: ReceiptItem[];
   fileName: string;
   mimeType: string;
-  engine: 'gemini' | 'tesseract-ocr' | 'local-parser';
+  engine: 'gemini' | 'deepseek' | 'tesseract-ocr' | 'local-parser';
+  engineLabel?: string;
   rawText?: string;
 }
 
@@ -276,6 +278,7 @@ export async function parseReceiptFile(
   file: File,
   options: {
     geminiApiKey?: string;
+    integration?: IntegrationConfig;
     wallets: Wallet[];
     categories: Category[];
     onProgress?: (pct: number, status: string) => void;
@@ -296,9 +299,79 @@ export async function parseReceiptFile(
     return parsePlainTextReceipt(textContent, file.name, mime, options.wallets, options.categories);
   }
 
+  const mapStructuredReceipt = (
+    parsed: {
+      merchant?: string;
+      total_amount?: number;
+      date?: string;
+      time?: string;
+      transaction_type?: 'expense' | 'income';
+      category_hint?: string;
+      payment_method?: string;
+      items?: ReceiptItem[];
+      summary_note?: string;
+    },
+    engine: 'gemini' | 'deepseek',
+    engineLabel?: string
+  ): ParsedReceiptResult => {
+    const txType = parsed.transaction_type === 'income' ? 'income' : 'expense';
+    const matchedCat = matchCategoryByText(
+      `${parsed.category_hint ?? ''} ${parsed.merchant ?? ''} ${parsed.summary_note ?? ''}`,
+      options.categories,
+      txType
+    );
+    const matchedWallet =
+      matchWalletByText(parsed.payment_method ?? '', options.wallets) ??
+      options.wallets.find((w) => !w.archived && w.kind === 'asset');
+
+    return {
+      merchant: parsed.merchant || 'Merchant Struk',
+      totalAmount: Math.max(0, Math.round(Number(parsed.total_amount) || 0)),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : getTodayDateStr(),
+      time: /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time! : getCurrentTimeStr(),
+      type: txType,
+      walletId: matchedWallet?.id,
+      categoryId: matchedCat.categoryId,
+      subCategoryId: matchedCat.subCategoryId,
+      note: parsed.summary_note || `Struk ${parsed.merchant || file.name}`,
+      items: Array.isArray(parsed.items) ? parsed.items : [],
+      fileName: file.name,
+      mimeType: mime,
+      engine,
+      engineLabel,
+    };
+  };
+
+  // 1) Preferred secure path: Supabase Edge Function `receipt-ai`
+  //    Uses server-side GEMINI_API_KEY -> ARIA_ROUTER_API_KEY (DeepSeek Vision) with zero exposed browser keys!
+  if (isImage) {
+    const normalizedMime = ['image/jpeg', 'image/png', 'image/webp'].includes(mime.toLowerCase())
+      ? mime.toLowerCase()
+      : 'image/jpeg';
+    const categoryList = options.categories
+      .map((c) => `${c.name} (${c.subCategories.map((s) => s.name).join(', ')})`)
+      .join('; ');
+    options.onProgress?.(20, 'Membaca dengan AI server (Gemini / DeepSeek)...');
+    const base64Data = await fileToBase64(file);
+    const edgeRes = await callReceiptAiEdge({
+      mode: 'expense',
+      base64: base64Data,
+      mimeType: normalizedMime,
+      categoryList,
+      integration: options.integration,
+    });
+    if (edgeRes.ok) {
+      return mapStructuredReceipt(edgeRes.data as Parameters<typeof mapStructuredReceipt>[0], edgeRes.engine, edgeRes.engineLabel);
+    }
+    if (edgeRes.error !== 'Belum login Supabase' && edgeRes.error !== 'Offline') {
+      console.warn('receipt-ai fallback ke OCR lokal:', edgeRes.error);
+    }
+  }
+
+  // 2) Legacy optional browser Gemini key fallback
   const apiKey = options.geminiApiKey?.trim();
   if (apiKey && isImage) {
-    options.onProgress?.(20, 'Membaca dengan AI Gemini...');
+    options.onProgress?.(25, 'Membaca dengan AI Gemini...');
     const base64Data = await fileToBase64(file);
     const categoryList = options.categories
       .map((c) => `${c.name} (${c.subCategories.map((s) => s.name).join(', ')})`)
@@ -335,43 +408,8 @@ export async function parseReceiptFile(
 
     const payload = (await response.json()) as Record<string, unknown>;
     const rawJsonText = extractTextFromInteraction(payload);
-    const parsed = JSON.parse(rawJsonText) as {
-      merchant: string;
-      total_amount: number;
-      date?: string;
-      time?: string;
-      transaction_type?: 'expense' | 'income';
-      category_hint?: string;
-      payment_method?: string;
-      items?: ReceiptItem[];
-      summary_note?: string;
-    };
-
-    const txType = parsed.transaction_type === 'income' ? 'income' : 'expense';
-    const matchedCat = matchCategoryByText(
-      `${parsed.category_hint ?? ''} ${parsed.merchant ?? ''} ${parsed.summary_note ?? ''}`,
-      options.categories,
-      txType
-    );
-    const matchedWallet =
-      matchWalletByText(parsed.payment_method ?? '', options.wallets) ??
-      options.wallets.find((w) => !w.archived && w.kind === 'asset');
-
-    return {
-      merchant: parsed.merchant || 'Merchant Struk',
-      totalAmount: Math.max(0, Math.round(Number(parsed.total_amount) || 0)),
-      date: /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : getTodayDateStr(),
-      time: /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time! : getCurrentTimeStr(),
-      type: txType,
-      walletId: matchedWallet?.id,
-      categoryId: matchedCat.categoryId,
-      subCategoryId: matchedCat.subCategoryId,
-      note: parsed.summary_note || `Struk ${parsed.merchant || file.name}`,
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-      fileName: file.name,
-      mimeType: mime,
-      engine: 'gemini',
-    };
+    const parsed = JSON.parse(rawJsonText) as Parameters<typeof mapStructuredReceipt>[0];
+    return mapStructuredReceipt(parsed, 'gemini', 'Gemini AI');
   }
 
   // Default: 100% open-source, private, offline-capable Tesseract.js OCR right in browser!
