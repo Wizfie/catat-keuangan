@@ -1,7 +1,11 @@
 import { Calculator, Delete, Equal } from 'lucide-react';
 import { useState } from 'react';
 import { evaluateNumericExpression } from '../utils/calculator';
-import { formatIDR } from '../utils/format';
+import {
+  formatExpressionForDisplay,
+  formatIDR,
+  parseExpressionFromDisplay,
+} from '../utils/format';
 import { InfoTooltip } from './InfoTooltip';
 
 interface CalculatedAmountInputProps {
@@ -103,8 +107,8 @@ export function CalculatedAmountInput({
         <input
           type="text"
           inputMode="text"
-          value={expression}
-          onChange={(e) => onChangeExpression(e.target.value)}
+          value={formatExpressionForDisplay(expression)}
+          onChange={(e) => onChangeExpression(parseExpressionFromDisplay(e.target.value, expression))}
           placeholder="0 atau 25k+15k×2"
           aria-label="Input nominal kalkulator"
           className={`w-full bg-transparent text-2xl font-semibold tracking-tight outline-none tabular-nums placeholder:text-zinc-300 ${accentClass}`}

@@ -7,7 +7,16 @@ import {
   computeNetWorth,
   computeWeeklySpending,
 } from '../financeCalc';
-import { getPeriodMonthKey, getPeriodRange, isDateInPeriod } from '../format';
+import {
+  formatExpressionForDisplay,
+  formatIDR,
+  formatThousandDots,
+  getPeriodMonthKey,
+  getPeriodRange,
+  isDateInPeriod,
+  parseExpressionFromDisplay,
+  parseThousandDots,
+} from '../format';
 import {
   DEFAULT_SHOP_PROFILE,
   computeThermalTotals,
@@ -267,5 +276,39 @@ describe('Thermal PPOB / Bill Parser', () => {
     });
     const result = pruneExpiredThermalHistory([mk('recent', 10), mk('edge', 364), mk('expired', 366)], now);
     expect(result.map((r) => r.id)).toEqual(['recent', 'edge']);
+  });
+});
+
+describe('Indonesian Thousand Separator Formatting', () => {
+  it('formats IDR and digit strings with dot separators', () => {
+    expect(formatIDR(1500000)).toBe('Rp 1.500.000');
+    expect(formatIDR(-250000)).toBe('-Rp 250.000');
+    expect(formatThousandDots(0)).toBe('0');
+    expect(formatThousandDots('001500000')).toBe('1.500.000');
+    expect(formatThousandDots('')).toBe('');
+    expect(parseThousandDots('Rp 1.500.000')).toBe(1500000);
+    expect(parseThousandDots('')).toBe(0);
+  });
+
+  it('formats calculator expressions with dots without breaking decimals or shorthands', () => {
+    expect(formatExpressionForDisplay('50000')).toBe('50.000');
+    expect(formatExpressionForDisplay('1500000+25000×2')).toBe('1.500.000+25.000×2');
+    expect(formatExpressionForDisplay('1.5jt')).toBe('1.5jt');
+    expect(formatExpressionForDisplay('25k+15000')).toBe('25k+15.000');
+    expect(formatExpressionForDisplay('100000-10%')).toBe('100.000-10%');
+
+    // Typing "0" at end of formatted "50.000"
+    expect(parseExpressionFromDisplay('50.0000', '50000')).toBe('500000');
+    // Backspace from "50.000" -> "50.00"
+    expect(parseExpressionFromDisplay('50.00', '50000')).toBe('5000');
+    // Typing decimal shorthand "1" -> "1." -> "1.5" -> "1.25"
+    expect(parseExpressionFromDisplay('1.', '1')).toBe('1.');
+    expect(parseExpressionFromDisplay('1.5', '1.')).toBe('1.5');
+    expect(parseExpressionFromDisplay('1.25', '1.2')).toBe('1.25');
+    // Non-dotted token before decimal token does not shift index
+    expect(parseExpressionFromDisplay('25k+1.50', '25k+1.5')).toBe('25k+1.50');
+    // Pasting formatted Indonesian numbers
+    expect(parseExpressionFromDisplay('1.500.000', '')).toBe('1500000');
+    expect(parseExpressionFromDisplay('50.000', '')).toBe('50000');
   });
 });

@@ -1,5 +1,6 @@
 import { Bell, BellRing, Bot, CalendarClock, CheckCircle2, CreditCard, Plus, Receipt, Send, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import { CurrencyInput } from '../components/CurrencyInput';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select, type SelectOption } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
@@ -186,13 +187,11 @@ export function RemindersView() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-zinc-500">Estimasi (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <CurrencyInput
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChangeDigits={setAmount}
                     placeholder="Opsional"
-                    className={inputCls}
+                    className={`${inputCls} tabular-nums`}
                   />
                 </div>
               </div>

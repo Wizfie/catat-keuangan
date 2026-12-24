@@ -21,6 +21,130 @@ export function formatNumber(amount: number): string {
   return numberFormatter.format(safe);
 }
 
+/**
+ * Formats an integer/digit string with "." thousand separators (e.g. "1500000" -> "1.500.000").
+ * Preserves empty string as "" and optional leading "-".
+ */
+export function formatThousandDots(raw: number | string | null | undefined): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return '';
+    const rounded = Math.round(raw);
+    const sign = rounded < 0 ? '-' : '';
+    const digits = String(Math.abs(rounded));
+    return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const sign = trimmed.startsWith('-') ? '-' : '';
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return '';
+  // Avoid leading zeroes like "00500" except single "0"
+  const normalized = digits.replace(/^0+(?=\d)/, '');
+  return sign + normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/**
+ * Parses a dot-formatted money string into a non-negative integer (e.g. "Rp 1.500.000" -> 1500000).
+ */
+export function parseThousandDots(raw: string): number {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return 0;
+  const val = Number(digits);
+  return Number.isFinite(val) ? Math.round(val) : 0;
+}
+
+/**
+ * Formats plain integer runs (>= 4 digits) inside calculator expressions with "." separators,
+ * while preserving user-typed decimal shorthands like "1.5jt", "1.25k", or trailing "1.".
+ */
+export function formatExpressionForDisplay(raw: string): string {
+  if (!raw) return '';
+  return raw.replace(/\d+(?:\.\d*)?(?:jt|juta|rb|ribu|k)?/gi, (token) => {
+    // Keep any token that already contains a decimal dot untouched (e.g. 1.5jt, 1., 10.5)
+    if (token.includes('.')) return token;
+    const match = token.match(/^(\d+)([a-z]*)$/i);
+    if (!match) return token;
+    const [, digits, suffix] = match;
+    if (digits.length < 4) return token;
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + suffix;
+  });
+}
+
+/**
+ * Reverses display thousand-separator dots back to a raw expression string for calculator evaluation.
+ * Preserves literal decimal dots when the user types them (e.g. "1." -> "1.5" -> "1.5jt").
+ */
+export function parseExpressionFromDisplay(nextDisplay: string, prevRaw: string): string {
+  const prevDisplay = formatExpressionForDisplay(prevRaw);
+
+  // If the user just typed a single "." character, keep it as a literal decimal dot.
+  if (nextDisplay.length === prevDisplay.length + 1) {
+    let diffIdx = -1;
+    for (let i = 0; i < nextDisplay.length; i++) {
+      if (nextDisplay[i] !== prevDisplay[i]) {
+        diffIdx = i;
+        break;
+      }
+    }
+    if (diffIdx >= 0 && nextDisplay[diffIdx] === '.') {
+      // Remove only dots that belong to previously formatted integer segments around it
+      const before = nextDisplay.slice(0, diffIdx);
+      const after = nextDisplay.slice(diffIdx + 1);
+      // Compare against raw tokens: keep the newly inserted dot, strip auto-dots from other tokens
+      const prevRawTokens = prevRaw.match(/\d+(?:\.\d*)?(?:jt|juta|rb|ribu|k)?/gi) ?? [];
+      const decimalTokens = new Set(prevRawTokens.filter((t) => t.includes('.')));
+      const cleanOther = (part: string) =>
+        part.replace(/\d+(?:\.\d+)+/g, (m) => (decimalTokens.has(m) ? m : m.replace(/\./g, '')));
+      return cleanOther(before) + '.' + cleanOther(after);
+    }
+  }
+
+  // Track ALL numeric tokens in prevRaw so non-dotted tokens (like "25k") don't shift indices
+  const tokenRegex = /\d+(?:\.\d*)*(?:jt|juta|rb|ribu|k)?/gi;
+  const prevTokens = prevRaw.match(tokenRegex) ?? [];
+  const nextTokens = nextDisplay.match(tokenRegex) ?? [];
+  const aligned = prevTokens.length === nextTokens.length;
+  const prevHadDecimalAt = prevTokens.map((t) => t.includes('.'));
+
+  let tokenIdx = 0;
+  return nextDisplay.replace(tokenRegex, (tok) => {
+    const idx = tokenIdx++;
+    if (!tok.includes('.')) return tok;
+
+    const dots = (tok.match(/\./g) ?? []).length;
+    // Multiple dots (e.g. "1.500.000" or pasted "1.500.000") are always thousand separators
+    if (dots >= 2) {
+      return tok.replace(/\./g, '');
+    }
+
+    const prevWasDecimal = aligned ? (prevHadDecimalAt[idx] ?? false) : false;
+
+    // Keep user-typed decimal tokens (e.g. "1.", "1.5", "1.25", "1.5jt")
+    if (prevWasDecimal) {
+      return tok;
+    }
+
+    // Preserve shorthand decimal like "1.5jt" or "2.5k" when pasted/edited
+    if (/^\d+\.\d{1,2}(?:jt|juta|rb|ribu|k)$/i.test(tok)) {
+      return tok;
+    }
+
+    // Pasted single-dot Indonesian thousand format (e.g. "50.000" or "5.500")
+    const isPasteOrBulk = Math.abs(nextDisplay.length - prevDisplay.length) > 1;
+    if (isPasteOrBulk && /^\d{1,3}\.\d{3}$/.test(tok)) {
+      return tok.replace(/\./g, '');
+    }
+
+    // Previously formatted integer token being edited (e.g. "50.0000" or "50.00")
+    if (/^\d{1,3}\.\d{2,4}(?:jt|juta|rb|ribu|k)?$/i.test(tok)) {
+      return tok.replace(/\./g, '');
+    }
+
+    return tok;
+  });
+}
+
 export function formatCompactIDR(amount: number): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? '-' : '';

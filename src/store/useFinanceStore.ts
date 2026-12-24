@@ -21,6 +21,11 @@ import {
   getPeriodMonthKey,
 } from '../utils/format';
 import {
+  enqueueOfflineOp,
+  getOfflineQueueCount,
+  removeOfflineOp,
+} from '../services/offlineSyncQueue';
+import {
   deleteRemoteEntity,
   sendTelegramDirectMessage,
   triggerBrowserNotification,
@@ -199,6 +204,86 @@ function canAutoSync(state: FinanceStore): boolean {
   );
 }
 
+function shouldQueueOffline(state: FinanceStore): boolean {
+  return Boolean(
+    state.integration.syncEnabled &&
+      state.integration.supabaseUrl.trim() &&
+      state.integration.supabaseAnonKey.trim()
+  );
+}
+
+function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function queueAwareUpsert<T extends SyncTable>(
+  getState: () => FinanceStore,
+  setState: (partial: Partial<FinanceStore> | ((s: FinanceStore) => Partial<FinanceStore>)) => void,
+  table: T,
+  item: SyncEntityMap[T]
+): void {
+  const cur = getState();
+  if (!shouldQueueOffline(cur)) return;
+
+  if (!canAutoSync(cur) || isBrowserOffline()) {
+    const count = enqueueOfflineOp(table, item.id, 'upsert');
+    setState({
+      realtimeStatus: 'error',
+      realtimeMessage: `Offline — tersimpan di antrean sync (${count} tertunda).`,
+    });
+    return;
+  }
+
+  void upsertRemoteEntity(cur.integration, table, item).then((res) => {
+    if (!res.ok) {
+      const count = enqueueOfflineOp(table, item.id, 'upsert');
+      setState({
+        realtimeStatus: 'error',
+        realtimeMessage: `${res.message ?? `Gagal sync ${table}`} (${count} di antrean offline).`,
+      });
+    } else {
+      removeOfflineOp(table, item.id);
+      setState((s) => ({
+        integration: { ...s.integration, lastSyncedAt: new Date().toISOString() },
+      }));
+    }
+  });
+}
+
+function queueAwareDelete(
+  getState: () => FinanceStore,
+  setState: (partial: Partial<FinanceStore> | ((s: FinanceStore) => Partial<FinanceStore>)) => void,
+  table: SyncTable,
+  id: string
+): void {
+  const cur = getState();
+  if (!shouldQueueOffline(cur)) return;
+
+  if (!canAutoSync(cur) || isBrowserOffline()) {
+    const count = enqueueOfflineOp(table, id, 'delete');
+    setState({
+      realtimeStatus: 'error',
+      realtimeMessage: `Offline — hapus masuk antrean sync (${count} tertunda).`,
+    });
+    return;
+  }
+
+  void deleteRemoteEntity(cur.integration, table, id).then((res) => {
+    if (!res.ok) {
+      const count = enqueueOfflineOp(table, id, 'delete');
+      setState({
+        realtimeStatus: 'error',
+        realtimeMessage: `${res.message ?? `Gagal hapus ${table}`} (${count} di antrean offline).`,
+      });
+    } else {
+      removeOfflineOp(table, id);
+      setState((s) => ({
+        integration: { ...s.integration, lastSyncedAt: new Date().toISOString() },
+      }));
+    }
+  });
+}
+
 function upsertById<T extends { id: string }>(list: T[], item: T, prepend = false): T[] {
   const exists = list.some((x) => x.id === item.id);
   if (exists) {
@@ -333,20 +418,49 @@ export const useFinanceStore = create<FinanceStore>()(
         });
 
         const cur = get();
-        if (canAutoSync(cur)) {
+        if (shouldQueueOffline(cur)) {
           const affectedWalletIds = new Set([tx.walletId, tx.toWalletId].filter(Boolean) as string[]);
           const affectedWallets = nextWallets.filter((w) => affectedWalletIds.has(w.id));
-          void (async () => {
-            for (const w of affectedWallets) {
-              await upsertRemoteEntity(cur.integration, 'wallets', w);
-            }
-            const res = await upsertRemoteEntity(cur.integration, 'transactions', tx);
-            if (!res.ok) {
-              set({ realtimeStatus: 'error', realtimeMessage: res.message ?? 'Gagal auto-sync transaksi.' });
-            } else {
-              set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
-            }
-          })();
+          if (!canAutoSync(cur) || isBrowserOffline()) {
+            for (const w of affectedWallets) enqueueOfflineOp('wallets', w.id, 'upsert');
+            const count = enqueueOfflineOp('transactions', tx.id, 'upsert');
+            set({
+              realtimeStatus: 'error',
+              realtimeMessage: `Offline — transaksi masuk antrean sync (${count} tertunda).`,
+            });
+          } else {
+            void (async () => {
+              let failed = false;
+              let failMsg: string | undefined;
+              for (const w of affectedWallets) {
+                const wRes = await upsertRemoteEntity(cur.integration, 'wallets', w);
+                if (!wRes.ok) {
+                  enqueueOfflineOp('wallets', w.id, 'upsert');
+                  failed = true;
+                  failMsg = wRes.message;
+                } else {
+                  removeOfflineOp('wallets', w.id);
+                }
+              }
+              const res = await upsertRemoteEntity(cur.integration, 'transactions', tx);
+              if (!res.ok) {
+                enqueueOfflineOp('transactions', tx.id, 'upsert');
+                failed = true;
+                failMsg = res.message;
+              } else {
+                removeOfflineOp('transactions', tx.id);
+              }
+              if (failed) {
+                const count = getOfflineQueueCount();
+                set({
+                  realtimeStatus: 'error',
+                  realtimeMessage: `${failMsg ?? 'Gagal auto-sync transaksi.'} (${count} di antrean offline).`,
+                });
+              } else {
+                set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+              }
+            })();
+          }
         }
 
         return { tx, triggeredAlerts };
@@ -373,22 +487,51 @@ export const useFinanceStore = create<FinanceStore>()(
         });
 
         const cur = get();
-        if (canAutoSync(cur)) {
+        if (shouldQueueOffline(cur)) {
           const affectedWalletIds = new Set(
             [existing.walletId, existing.toWalletId, updated.walletId, updated.toWalletId].filter(Boolean) as string[]
           );
           const affectedWallets = nextWallets.filter((w) => affectedWalletIds.has(w.id));
-          void (async () => {
-            for (const w of affectedWallets) {
-              await upsertRemoteEntity(cur.integration, 'wallets', w);
-            }
-            const res = await upsertRemoteEntity(cur.integration, 'transactions', updated);
-            if (!res.ok) {
-              set({ realtimeStatus: 'error', realtimeMessage: res.message ?? 'Gagal update transaksi.' });
-            } else {
-              set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
-            }
-          })();
+          if (!canAutoSync(cur) || isBrowserOffline()) {
+            for (const w of affectedWallets) enqueueOfflineOp('wallets', w.id, 'upsert');
+            const count = enqueueOfflineOp('transactions', updated.id, 'upsert');
+            set({
+              realtimeStatus: 'error',
+              realtimeMessage: `Offline — perubahan masuk antrean sync (${count} tertunda).`,
+            });
+          } else {
+            void (async () => {
+              let failed = false;
+              let failMsg: string | undefined;
+              for (const w of affectedWallets) {
+                const wRes = await upsertRemoteEntity(cur.integration, 'wallets', w);
+                if (!wRes.ok) {
+                  enqueueOfflineOp('wallets', w.id, 'upsert');
+                  failed = true;
+                  failMsg = wRes.message;
+                } else {
+                  removeOfflineOp('wallets', w.id);
+                }
+              }
+              const res = await upsertRemoteEntity(cur.integration, 'transactions', updated);
+              if (!res.ok) {
+                enqueueOfflineOp('transactions', updated.id, 'upsert');
+                failed = true;
+                failMsg = res.message;
+              } else {
+                removeOfflineOp('transactions', updated.id);
+              }
+              if (failed) {
+                const count = getOfflineQueueCount();
+                set({
+                  realtimeStatus: 'error',
+                  realtimeMessage: `${failMsg ?? 'Gagal update transaksi.'} (${count} di antrean offline).`,
+                });
+              } else {
+                set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+              }
+            })();
+          }
         }
       },
 
@@ -405,20 +548,43 @@ export const useFinanceStore = create<FinanceStore>()(
         });
 
         const cur = get();
-        if (canAutoSync(cur)) {
+        if (shouldQueueOffline(cur)) {
           const affectedWalletIds = new Set([existing.walletId, existing.toWalletId].filter(Boolean) as string[]);
           const affectedWallets = nextWallets.filter((w) => affectedWalletIds.has(w.id));
-          void (async () => {
-            const res = await deleteRemoteEntity(cur.integration, 'transactions', id);
-            for (const w of affectedWallets) {
-              await upsertRemoteEntity(cur.integration, 'wallets', w);
-            }
-            if (!res.ok) {
-              set({ realtimeStatus: 'error', realtimeMessage: res.message ?? 'Gagal hapus transaksi.' });
-            } else {
-              set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
-            }
-          })();
+          if (!canAutoSync(cur) || isBrowserOffline()) {
+            for (const w of affectedWallets) enqueueOfflineOp('wallets', w.id, 'upsert');
+            const count = enqueueOfflineOp('transactions', id, 'delete');
+            set({
+              realtimeStatus: 'error',
+              realtimeMessage: `Offline — hapus transaksi masuk antrean sync (${count} tertunda).`,
+            });
+          } else {
+            void (async () => {
+              const res = await deleteRemoteEntity(cur.integration, 'transactions', id);
+              let failed = !res.ok;
+              let failMsg = res.message;
+              if (!res.ok) enqueueOfflineOp('transactions', id, 'delete');
+              else removeOfflineOp('transactions', id);
+              for (const w of affectedWallets) {
+                const wRes = await upsertRemoteEntity(cur.integration, 'wallets', w);
+                if (!wRes.ok) {
+                  enqueueOfflineOp('wallets', w.id, 'upsert');
+                  failed = true;
+                  failMsg = wRes.message;
+                } else {
+                  removeOfflineOp('wallets', w.id);
+                }
+              }
+              if (failed) {
+                set({
+                  realtimeStatus: 'error',
+                  realtimeMessage: `${failMsg ?? 'Gagal hapus transaksi.'} (masuk antrean offline).`,
+                });
+              } else {
+                set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
+              }
+            })();
+          }
         }
       },
 
@@ -431,13 +597,7 @@ export const useFinanceStore = create<FinanceStore>()(
           updatedAt: now,
         };
         set((s) => ({ wallets: [...s.wallets, wallet] }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'wallets', wallet).then((res) => {
-            if (!res.ok) set({ realtimeStatus: 'error', realtimeMessage: res.message ?? null });
-            else set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
-          });
-        }
+        queueAwareUpsert(get, set, 'wallets', wallet);
       },
 
       updateWallet: (id, patch) => {
@@ -446,27 +606,15 @@ export const useFinanceStore = create<FinanceStore>()(
             w.id === id ? { ...w, ...patch, updatedAt: new Date().toISOString() } : w
           ),
         }));
-        const cur = get();
-        const updated = cur.wallets.find((w) => w.id === id);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'wallets', updated).then((res) => {
-            if (!res.ok) set({ realtimeStatus: 'error', realtimeMessage: res.message ?? null });
-            else set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
-          });
-        }
+        const updated = get().wallets.find((w) => w.id === id);
+        if (updated) queueAwareUpsert(get, set, 'wallets', updated);
       },
 
       deleteWallet: (id) => {
         set((s) => ({
           wallets: s.wallets.filter((w) => w.id !== id),
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void deleteRemoteEntity(cur.integration, 'wallets', id).then((res) => {
-            if (!res.ok) set({ realtimeStatus: 'error', realtimeMessage: res.message ?? null });
-            else set((s) => ({ integration: { ...s.integration, lastSyncedAt: new Date().toISOString() } }));
-          });
-        }
+        queueAwareDelete(get, set, 'wallets', id);
       },
 
       addCategory: (input) => {
@@ -474,31 +622,22 @@ export const useFinanceStore = create<FinanceStore>()(
         set((s) => ({
           categories: [...s.categories, cat],
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'categories', cat);
-        }
+        queueAwareUpsert(get, set, 'categories', cat);
       },
 
       updateCategory: (id, patch) => {
         set((s) => ({
           categories: s.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         }));
-        const cur = get();
-        const updated = cur.categories.find((c) => c.id === id);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'categories', updated);
-        }
+        const updated = get().categories.find((c) => c.id === id);
+        if (updated) queueAwareUpsert(get, set, 'categories', updated);
       },
 
       deleteCategory: (id) => {
         set((s) => ({
           categories: s.categories.filter((c) => c.id !== id),
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void deleteRemoteEntity(cur.integration, 'categories', id);
-        }
+        queueAwareDelete(get, set, 'categories', id);
       },
 
       addSubCategory: (categoryId, name) => {
@@ -514,11 +653,8 @@ export const useFinanceStore = create<FinanceStore>()(
               : c
           ),
         }));
-        const cur = get();
-        const updated = cur.categories.find((c) => c.id === categoryId);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'categories', updated);
-        }
+        const updated = get().categories.find((c) => c.id === categoryId);
+        if (updated) queueAwareUpsert(get, set, 'categories', updated);
       },
 
       renameSubCategory: (categoryId, subCategoryId, name) => {
@@ -536,11 +672,8 @@ export const useFinanceStore = create<FinanceStore>()(
               : c
           ),
         }));
-        const cur = get();
-        const updated = cur.categories.find((c) => c.id === categoryId);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'categories', updated);
-        }
+        const updated = get().categories.find((c) => c.id === categoryId);
+        if (updated) queueAwareUpsert(get, set, 'categories', updated);
       },
 
       deleteSubCategory: (categoryId, subCategoryId) => {
@@ -554,11 +687,8 @@ export const useFinanceStore = create<FinanceStore>()(
               : c
           ),
         }));
-        const cur = get();
-        const updated = cur.categories.find((c) => c.id === categoryId);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'categories', updated);
-        }
+        const updated = get().categories.find((c) => c.id === categoryId);
+        if (updated) queueAwareUpsert(get, set, 'categories', updated);
       },
 
       addBudget: (input) => {
@@ -566,31 +696,22 @@ export const useFinanceStore = create<FinanceStore>()(
         set((s) => ({
           budgets: [...s.budgets, budget],
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'budgets', budget);
-        }
+        queueAwareUpsert(get, set, 'budgets', budget);
       },
 
       updateBudget: (id, patch) => {
         set((s) => ({
           budgets: s.budgets.map((b) => (b.id === id ? { ...b, ...patch } : b)),
         }));
-        const cur = get();
-        const updated = cur.budgets.find((b) => b.id === id);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'budgets', updated);
-        }
+        const updated = get().budgets.find((b) => b.id === id);
+        if (updated) queueAwareUpsert(get, set, 'budgets', updated);
       },
 
       deleteBudget: (id) => {
         set((s) => ({
           budgets: s.budgets.filter((b) => b.id !== id),
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void deleteRemoteEntity(cur.integration, 'budgets', id);
-        }
+        queueAwareDelete(get, set, 'budgets', id);
       },
 
       addReminder: (input) => {
@@ -598,31 +719,22 @@ export const useFinanceStore = create<FinanceStore>()(
         set((s) => ({
           reminders: [...s.reminders, rem],
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'reminders', rem);
-        }
+        queueAwareUpsert(get, set, 'reminders', rem);
       },
 
       updateReminder: (id, patch) => {
         set((s) => ({
           reminders: s.reminders.map((r) => (r.id === id ? { ...r, ...patch } : r)),
         }));
-        const cur = get();
-        const updated = cur.reminders.find((r) => r.id === id);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'reminders', updated);
-        }
+        const updated = get().reminders.find((r) => r.id === id);
+        if (updated) queueAwareUpsert(get, set, 'reminders', updated);
       },
 
       deleteReminder: (id) => {
         set((s) => ({
           reminders: s.reminders.filter((r) => r.id !== id),
         }));
-        const cur = get();
-        if (canAutoSync(cur)) {
-          void deleteRemoteEntity(cur.integration, 'reminders', id);
-        }
+        queueAwareDelete(get, set, 'reminders', id);
       },
 
       markReminderDoneThisMonth: (id) => {
@@ -632,11 +744,8 @@ export const useFinanceStore = create<FinanceStore>()(
             r.id === id ? { ...r, lastCompletedMonth: month } : r
           ),
         }));
-        const cur = get();
-        const updated = cur.reminders.find((r) => r.id === id);
-        if (updated && canAutoSync(cur)) {
-          void upsertRemoteEntity(cur.integration, 'reminders', updated);
-        }
+        const updated = get().reminders.find((r) => r.id === id);
+        if (updated) queueAwareUpsert(get, set, 'reminders', updated);
       },
 
       markAllAlertsRead: () =>
@@ -774,6 +883,7 @@ export const useFinanceStore = create<FinanceStore>()(
           'reports',
           'telegram',
           'thermal',
+          'business',
         ];
         const mergedIntegration = {
           ...current.integration,

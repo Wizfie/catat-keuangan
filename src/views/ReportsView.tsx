@@ -2,6 +2,7 @@ import { CalendarClock, Download, FileSpreadsheet, FileText, Loader2, Printer, R
 import { useMemo, useRef, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
+import { clearOfflineQueue } from '../services/offlineSyncQueue';
 import { clearRemoteUserData, pushStateToSupabase } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import {
@@ -70,6 +71,7 @@ export function ReportsView() {
     setResetBusy(false);
 
     if (pushRes.ok) {
+      clearOfflineQueue();
       updateIntegration({ lastSyncedAt: new Date().toISOString() });
       setStatus(
         'Data lokal & Supabase berhasil direset kosong (Dompet Tunai Rp 0 + kategori default). Akun login & tautan Telegram tetap aman.'

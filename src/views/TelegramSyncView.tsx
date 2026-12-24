@@ -13,6 +13,11 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import {
+  clearQueuedUpsertsAfterFullPush,
+  flushOfflineQueue,
+  hasPendingOfflineOps,
+} from '../services/offlineSyncQueue';
+import {
   getSupabaseSession,
   pullStateFromSupabase,
   pushStateToSupabase,
@@ -140,13 +145,32 @@ const CONFIG = {
       budgets,
       reminders,
     });
-    if (res.ok) updateIntegration({ lastSyncedAt: new Date().toISOString() });
+    if (res.ok) {
+      clearQueuedUpsertsAfterFullPush();
+      updateIntegration({ lastSyncedAt: new Date().toISOString() });
+    }
     setSyncStatus(res.message);
     setSyncBusy(false);
   };
 
   const handlePullSupabase = async () => {
     setSyncBusy(true);
+    if (hasPendingOfflineOps()) {
+      const flushRes = await flushOfflineQueue(integration, () => ({
+        wallets,
+        categories,
+        transactions,
+        budgets,
+        reminders,
+      }));
+      if (!flushRes.ok) {
+        setSyncStatus(
+          `Pull dibatalkan agar perubahan offline tidak tertimpa: ${flushRes.message ?? 'masih offline'}`
+        );
+        setSyncBusy(false);
+        return;
+      }
+    }
     const res = await pullStateFromSupabase(integration);
     if (res.ok && res.data) {
       replaceAllData(res.data);

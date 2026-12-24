@@ -206,8 +206,12 @@ export function DashboardView() {
             <span className="truncate font-medium">Masuk</span>
             <ArrowUpRight size={13} className="shrink-0 text-emerald-600" />
           </div>
-          <p className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-lg">
-            {formatCompactIDR(summary.income)}
+          <p
+            title={formatIDR(summary.income)}
+            className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-base lg:text-lg"
+          >
+            <span className="sm:hidden">{formatCompactIDR(summary.income)}</span>
+            <span className="hidden sm:inline">{formatIDR(summary.income)}</span>
           </p>
           <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">
             {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
@@ -219,8 +223,12 @@ export function DashboardView() {
             <span className="truncate font-medium">Keluar</span>
             <ArrowDownRight size={13} className="shrink-0 text-rose-600" />
           </div>
-          <p className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-lg">
-            {formatCompactIDR(summary.expense)}
+          <p
+            title={formatIDR(summary.expense)}
+            className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-base lg:text-lg"
+          >
+            <span className="sm:hidden">{formatCompactIDR(summary.expense)}</span>
+            <span className="hidden sm:inline">{formatIDR(summary.expense)}</span>
           </p>
           <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">{summary.transactionCount} catatan</p>
         </div>
@@ -231,11 +239,13 @@ export function DashboardView() {
             <TrendingUp size={13} className="shrink-0 text-blue-600" />
           </div>
           <p
-            className={`mt-1 text-[13px] font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-lg ${
+            title={formatIDR(summary.netCashflow)}
+            className={`mt-1 text-[13px] font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-base lg:text-lg ${
               summary.netCashflow >= 0 ? 'text-blue-600' : 'text-rose-600'
             }`}
           >
-            {formatCompactIDR(summary.netCashflow)}
+            <span className="sm:hidden">{formatCompactIDR(summary.netCashflow)}</span>
+            <span className="hidden sm:inline">{formatIDR(summary.netCashflow)}</span>
           </p>
           <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">Tabungan {summary.savingsRate}%</p>
         </div>

@@ -23,6 +23,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CurrencyInput } from '../components/CurrencyInput';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
 import {
@@ -1191,17 +1192,16 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           <label className={labelCls}>
                             Biaya Admin Default (otomatis jika OCR tidak ada admin)
                           </label>
-                          <input
-                            type="number"
-                            min={0}
-                            value={profile.defaultAdminFee || ''}
-                            onChange={(e) =>
+                          <CurrencyInput
+                            zeroAsEmpty
+                            value={profile.defaultAdminFee}
+                            onChangeDigits={(digits) =>
                               setProfile((p) => ({
                                 ...p,
-                                defaultAdminFee: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                defaultAdminFee: Math.max(0, Math.round(Number(digits) || 0)),
                               }))
                             }
-                            placeholder="Mis. 2500"
+                            placeholder="Mis. 2.500"
                             className={`${inputCls} text-right tabular-nums`}
                           />
                         </div>
@@ -1473,13 +1473,12 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                                   }
                                   className={`${inputCls} text-center tabular-nums`}
                                 />
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={item.price || ''}
-                                  onChange={(e) =>
+                                <CurrencyInput
+                                  zeroAsEmpty
+                                  value={item.price}
+                                  onChangeDigits={(digits) =>
                                     updateItem(item.id, {
-                                      price: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                      price: Math.max(0, Math.round(Number(digits) || 0)),
                                     })
                                   }
                                   placeholder="Harga"
@@ -1507,14 +1506,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         {data.kind === 'bill' && (
                           <div>
                             <label className={labelCls}>Tagihan Pokok (Rp)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={data.billAmount || ''}
-                              onChange={(e) =>
+                            <CurrencyInput
+                              zeroAsEmpty
+                              value={data.billAmount}
+                              onChangeDigits={(digits) =>
                                 setData((d) => ({
                                   ...d,
-                                  billAmount: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                  billAmount: Math.max(0, Math.round(Number(digits) || 0)),
                                 }))
                               }
                               placeholder="0"
@@ -1524,14 +1522,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         )}
                         <div>
                           <label className={labelCls}>Biaya Admin (Rp)</label>
-                          <input
-                            type="number"
-                            min={0}
-                            value={data.adminFee || ''}
-                            onChange={(e) =>
+                          <CurrencyInput
+                            zeroAsEmpty
+                            value={data.adminFee}
+                            onChangeDigits={(digits) =>
                               setData((d) => ({
                                 ...d,
-                                adminFee: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                adminFee: Math.max(0, Math.round(Number(digits) || 0)),
                               }))
                             }
                             placeholder="0"
@@ -1541,14 +1538,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         {data.kind === 'order' && (
                           <div>
                             <label className={labelCls}>Ongkir (Rp)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={data.shippingFee || ''}
-                              onChange={(e) =>
+                            <CurrencyInput
+                              zeroAsEmpty
+                              value={data.shippingFee}
+                              onChangeDigits={(digits) =>
                                 setData((d) => ({
                                   ...d,
-                                  shippingFee: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                  shippingFee: Math.max(0, Math.round(Number(digits) || 0)),
                                 }))
                               }
                               placeholder="0"
@@ -1558,14 +1554,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         )}
                         <div>
                           <label className={labelCls}>Diskon / Voucher (Rp)</label>
-                          <input
-                            type="number"
-                            min={0}
-                            value={data.discount || ''}
-                            onChange={(e) =>
+                          <CurrencyInput
+                            zeroAsEmpty
+                            value={data.discount}
+                            onChangeDigits={(digits) =>
                               setData((d) => ({
                                 ...d,
-                                discount: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                discount: Math.max(0, Math.round(Number(digits) || 0)),
                               }))
                             }
                             placeholder="0"
@@ -1626,14 +1621,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           {formatIDR(totals.grandTotal)}
                         </span>
                       ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          value={data.manualTotal || ''}
-                          onChange={(e) =>
+                        <CurrencyInput
+                          zeroAsEmpty
+                          value={data.manualTotal}
+                          onChangeDigits={(digits) =>
                             setData((d) => ({
                               ...d,
-                              manualTotal: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                              manualTotal: Math.max(0, Math.round(Number(digits) || 0)),
                             }))
                           }
                           placeholder="Total manual"

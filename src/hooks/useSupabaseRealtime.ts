@@ -1,5 +1,10 @@
 import { useEffect } from 'react';
 import {
+  flushOfflineQueue,
+  getOfflineQueueCount,
+  hasPendingOfflineOps,
+} from '../services/offlineSyncQueue';
+import {
   getSupabaseClient,
   pullStateFromSupabase,
   subscribeToRealtimeChanges,
@@ -7,8 +12,8 @@ import {
 import { useFinanceStore } from '../store/useFinanceStore';
 
 /**
- * Keeps Supabase Auth session state, initial pull, and Realtime postgres_changes
- * subscriptions synchronized with the local-first Zustand store.
+ * Keeps Supabase Auth session state, offline queue flush, initial pull,
+ * and Realtime postgres_changes subscriptions synchronized with the local-first store.
  */
 export function useSupabaseRealtime() {
   const supabaseUrl = useFinanceStore((s) => s.integration.supabaseUrl);
@@ -33,6 +38,7 @@ export function useSupabaseRealtime() {
 
     let cancelled = false;
     let unsubscribeRealtime: (() => void) | null = null;
+    let currentUserId = '';
 
     const teardownRealtime = () => {
       if (unsubscribeRealtime) {
@@ -41,8 +47,20 @@ export function useSupabaseRealtime() {
       }
     };
 
+    const getBundle = () => {
+      const s = useFinanceStore.getState();
+      return {
+        wallets: s.wallets,
+        categories: s.categories,
+        transactions: s.transactions,
+        budgets: s.budgets,
+        reminders: s.reminders,
+      };
+    };
+
     const connectForUser = async (userId: string, email: string | null) => {
       if (cancelled) return;
+      currentUserId = userId;
       setAuthEmail(email);
       if (useFinanceStore.getState().integration.supabaseUserId !== userId) {
         updateIntegration({ supabaseUserId: userId });
@@ -51,13 +69,31 @@ export function useSupabaseRealtime() {
       teardownRealtime();
 
       if (!syncEnabled) {
-        setRealtimeState('idle', null);
+        const pending = getOfflineQueueCount();
+        setRealtimeState('idle', pending > 0 ? `${pending} perubahan offline belum disinkronkan.` : null);
         return;
       }
 
-      setRealtimeState('syncing', 'Menarik data terbaru...');
       const latestConfig = useFinanceStore.getState().integration;
-      const pull = await pullStateFromSupabase(latestConfig);
+
+      // Always flush queued offline mutations BEFORE pulling, so local offline data is NEVER overwritten!
+      if (hasPendingOfflineOps()) {
+        const pending = getOfflineQueueCount();
+        setRealtimeState('syncing', `Mengirim ${pending} perubahan offline...`);
+        const flushRes = await flushOfflineQueue(latestConfig, getBundle);
+        if (cancelled) return;
+        if (!flushRes.ok) {
+          setRealtimeState(
+            'error',
+            `${flushRes.message ?? 'Offline.'} Data lokal aman & tidak ditimpa.`
+          );
+          return;
+        }
+        updateIntegration({ lastSyncedAt: new Date().toISOString() });
+      }
+
+      setRealtimeState('syncing', 'Menarik data terbaru...');
+      const pull = await pullStateFromSupabase(useFinanceStore.getState().integration);
       if (cancelled) return;
 
       if (!pull.ok) {
@@ -83,6 +119,25 @@ export function useSupabaseRealtime() {
       );
     };
 
+    const handleOnline = () => {
+      if (cancelled || !syncEnabled || !currentUserId) return;
+      void connectForUser(currentUserId, useFinanceStore.getState().authEmail);
+    };
+
+    const handleOffline = () => {
+      if (cancelled || !syncEnabled) return;
+      const pending = getOfflineQueueCount();
+      setRealtimeState(
+        'error',
+        pending > 0
+          ? `Offline — ${pending} perubahan menunggu koneksi.`
+          : 'Offline — perubahan akan otomatis dikirim saat online.'
+      );
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
     let activeUserKey = '';
 
     const { data: authSub } = client.auth.onAuthStateChange((event, session) => {
@@ -98,6 +153,7 @@ export function useSupabaseRealtime() {
         void connectForUser(session.user.id, session.user.email ?? null);
       } else {
         activeUserKey = '';
+        currentUserId = '';
         teardownRealtime();
         setAuthEmail(null);
         setRealtimeState('idle', null);
@@ -106,6 +162,8 @@ export function useSupabaseRealtime() {
 
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       teardownRealtime();
       authSub.subscription.unsubscribe();
     };

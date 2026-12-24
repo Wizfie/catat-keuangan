@@ -165,6 +165,24 @@ async function buildWidget() {
   badgeText.font = Font.mediumSystemFont(9);
   badgeText.textColor = errorLabel ? rose : muted;
   badgeText.lineLimit = 1;
+  const isConnected = !offline && !errorLabel;
+  if (errorLabel) console.log(`[DompetKu Widget] ${errorLabel}`);
+
+  const status = header.addStack();
+  status.centerAlignContent();
+  status.spacing = 4;
+
+  if (isConnected) {
+    const timeText = status.addText(formatTimeHHMM(data.updatedAt));
+    timeText.font = Font.mediumSystemFont(9);
+    timeText.textColor = muted;
+    timeText.lineLimit = 1;
+  }
+
+  const dot = status.addStack();
+  dot.size = new Size(7, 7);
+  dot.cornerRadius = 3.5;
+  dot.backgroundColor = isConnected ? emerald : rose;
 
   w.addSpacer(isMedium ? 10 : 0);
 
@@ -245,7 +263,16 @@ async function buildWidget() {
 
       col.addSpacer(4);
 
-      const dayTxt = col.addText(d.day.slice(0, 2));
+      const shortDayMap = {
+        Sen: "Sn",
+        Sel: "Sl",
+        Rab: "Rb",
+        Kam: "Km",
+        Jum: "Jm",
+        Sab: "Sb",
+        Min: "Mg",
+      };
+      const dayTxt = col.addText(shortDayMap[d.day] || d.day.slice(0, 2));
       dayTxt.font = d.isToday
         ? Font.boldSystemFont(9)
         : Font.mediumSystemFont(9);

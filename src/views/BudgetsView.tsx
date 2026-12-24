@@ -1,5 +1,6 @@
 import { AlertTriangle, Bot, CheckCircle2, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { CurrencyInput } from '../components/CurrencyInput';
 import { IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select, type SelectOption } from '../components/Select';
@@ -181,13 +182,11 @@ export function BudgetsView({ embedded = false }: { embedded?: boolean }) {
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-zinc-500">Batas Maksimal / Bulan (Rp)</label>
-              <input
+              <CurrencyInput
                 required
-                type="number"
-                min={1000}
                 value={limit}
-                onChange={(e) => setLimit(e.target.value)}
-                placeholder="1500000"
+                onChangeDigits={setLimit}
+                placeholder="1.500.000"
                 className={`${inputCls} tabular-nums`}
               />
             </div>

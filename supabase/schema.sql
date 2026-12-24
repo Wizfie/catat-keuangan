@@ -181,6 +181,69 @@ create policy "thermal_history_update_own" on public.thermal_print_history for u
 create policy "thermal_history_delete_own" on public.thermal_print_history for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- =============================================================================
+-- Monthly Business Closing & Cash Separation Snapshot (Rekap Usaha)
+-- Mirrors Rekap Keuangan.xlsm: kas usaha murni, piutang, kewajiban, laba, posisi bersih.
+-- =============================================================================
+create table if not exists public.business_closings (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  period_key text not null check (period_key ~ '^\d{4}-\d{2}$'),
+  total_cash bigint not null default 0,
+  salary_income bigint not null default 0,
+  initial_personal_balance bigint not null default 0,
+  personal_expense bigint not null default 0,
+  personal_budget_available bigint not null default 0,
+  remaining_personal_balance bigint not null default 0,
+  pure_business_cash bigint not null default 0,
+  receivables bigint not null default 0,
+  business_debt bigint not null default 0,
+  cc_due bigint not null default 0,
+  cc_after_cutoff bigint not null default 0,
+  total_liabilities bigint not null default 0,
+  net_business_position bigint not null default 0,
+  prior_capital bigint not null default 0,
+  prive bigint not null default 0,
+  profit bigint not null default 0,
+  closed_at timestamptz not null default now(),
+  unique (user_id, period_key)
+);
+
+create index if not exists idx_business_closings_user_period
+  on public.business_closings(user_id, period_key desc);
+
+alter table public.business_closings enable row level security;
+
+create policy "business_closings_select_own" on public.business_closings for select to authenticated using ((select auth.uid()) = user_id);
+create policy "business_closings_insert_own" on public.business_closings for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "business_closings_update_own" on public.business_closings for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "business_closings_delete_own" on public.business_closings for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- =============================================================================
+-- Wallet Balance Adjustment Audit Log (Edit Manual & Tutup Buku Rekap Usaha)
+-- =============================================================================
+create table if not exists public.wallet_balance_logs (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  wallet_id text not null,
+  wallet_name text not null,
+  previous_balance bigint not null default 0,
+  new_balance bigint not null default 0,
+  delta bigint not null default 0,
+  source text not null default 'manual_edit' check (source in ('manual_edit', 'business_closing')),
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_wallet_balance_logs_user_created
+  on public.wallet_balance_logs(user_id, created_at desc);
+
+alter table public.wallet_balance_logs enable row level security;
+
+create policy "wallet_balance_logs_select_own" on public.wallet_balance_logs for select to authenticated using ((select auth.uid()) = user_id);
+create policy "wallet_balance_logs_insert_own" on public.wallet_balance_logs for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "wallet_balance_logs_delete_own" on public.wallet_balance_logs for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- =============================================================================
 -- Supabase Realtime Setup (idempotent)
 -- Enables live INSERT / UPDATE / DELETE streaming across devices, Bot Telegram,
 -- and iOS Shortcuts / Widget.

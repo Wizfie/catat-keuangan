@@ -1,9 +1,32 @@
-import { CreditCard, Pencil, Plus, ShieldAlert, Trash2, Wallet as WalletIcon, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  Cloud,
+  CreditCard,
+  History,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  Wallet as WalletIcon,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CurrencyInput } from '../components/CurrencyInput';
 import { IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
+import {
+  clearWalletBalanceLogsFromCloud,
+  deleteWalletBalanceLogFromCloud,
+  loadWalletBalanceLogs,
+  recordWalletBalanceLog,
+  saveWalletBalanceLogs,
+  syncWalletBalanceLogsWithCloud,
+  type WalletBalanceLog,
+} from '../services/walletBalanceLogSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import type { Wallet, WalletKind, WalletSubType } from '../types/finance';
 import { computeBudgetStatuses, computeNetWorth } from '../utils/financeCalc';
@@ -62,6 +85,41 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
   const [color, setColor] = useState('#2563eb');
   const [note, setNote] = useState('');
 
+  // Balance adjustment audit log
+  const [balanceLogs, setBalanceLogs] = useState<WalletBalanceLog[]>(() => loadWalletBalanceLogs());
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logsFilterWalletId, setLogsFilterWalletId] = useState<string>('ALL');
+  const [logsBusy, setLogsBusy] = useState(false);
+  const [logsCloudOk, setLogsCloudOk] = useState(false);
+
+  const handleSyncBalanceLogs = useCallback(async (current?: WalletBalanceLog[]) => {
+    setLogsBusy(true);
+    const res = await syncWalletBalanceLogsWithCloud(current ?? loadWalletBalanceLogs());
+    setBalanceLogs(res.logs);
+    setLogsCloudOk(res.ok);
+    setLogsBusy(false);
+  }, []);
+
+  useEffect(() => {
+    void handleSyncBalanceLogs();
+  }, [handleSyncBalanceLogs]);
+
+  const filteredBalanceLogs = useMemo(() => {
+    if (logsFilterWalletId === 'ALL') return balanceLogs;
+    return balanceLogs.filter((l) => l.walletId === logsFilterWalletId);
+  }, [balanceLogs, logsFilterWalletId]);
+
+  const handleDeleteLog = (id: string) => {
+    setBalanceLogs(saveWalletBalanceLogs(balanceLogs.filter((l) => l.id !== id)));
+    void deleteWalletBalanceLogFromCloud(id);
+  };
+
+  const handleClearLogs = () => {
+    if (!window.confirm('Hapus semua riwayat perubahan saldo dompet (lokal & Supabase)?')) return;
+    setBalanceLogs(saveWalletBalanceLogs([]));
+    void clearWalletBalanceLogsFromCloud();
+  };
+
   const openCreate = (defaultKind: WalletKind) => {
     setEditingId(null);
     setName('');
@@ -105,7 +163,20 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
     };
 
     if (editingId) {
+      const prevWallet = wallets.find((w) => w.id === editingId);
       updateWallet(editingId, payload);
+      if (prevWallet && prevWallet.balance !== payload.balance) {
+        setBalanceLogs(
+          recordWalletBalanceLog({
+            walletId: editingId,
+            walletName: payload.name,
+            previousBalance: prevWallet.balance,
+            newBalance: payload.balance,
+            source: 'manual_edit',
+            note: payload.note,
+          })
+        );
+      }
     } else {
       addWallet(payload);
     }
@@ -266,11 +337,9 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
               <label className="mb-1 block text-[11px] font-medium text-zinc-500">
                 {kind === 'asset' ? 'Saldo Saat Ini (Rp)' : 'Sisa Utang / Tagihan (Rp)'}
               </label>
-              <input
-                type="number"
-                min={0}
+              <CurrencyInput
                 value={balance}
-                onChange={(e) => setBalance(e.target.value)}
+                onChangeDigits={setBalance}
                 placeholder="0"
                 className={`${inputCls} tabular-nums`}
               />
@@ -280,12 +349,10 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-zinc-500">Limit (Opsional)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <CurrencyInput
                     value={creditLimit}
-                    onChange={(e) => setCreditLimit(e.target.value)}
-                    placeholder="15000000"
+                    onChangeDigits={setCreditLimit}
+                    placeholder="15.000.000"
                     className={`${inputCls} tabular-nums`}
                   />
                 </div>
@@ -487,6 +554,141 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
                 </SwipeableRow>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Wallet Balance Adjustment Audit Log */}
+      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setLogsOpen((v) => !v)}
+          aria-expanded={logsOpen}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <History size={15} className="shrink-0 text-blue-600" />
+            <span className="truncate text-sm font-semibold text-zinc-900">
+              Riwayat Perubahan Saldo ({balanceLogs.length})
+            </span>
+          </div>
+          <ChevronDown
+            size={15}
+            className={`shrink-0 text-zinc-400 transition-transform ${
+              logsOpen ? 'rotate-0' : '-rotate-90'
+            }`}
+          />
+        </button>
+
+        {logsOpen && (
+          <div className="mt-3 space-y-3 border-t border-zinc-100 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[10px] font-medium ${
+                    logsCloudOk
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                  }`}
+                >
+                  <Cloud size={11} /> {logsCloudOk ? 'Cloud Sync Aktif' : 'Lokal saja'}
+                </span>
+                <button
+                  type="button"
+                  disabled={logsBusy}
+                  onClick={() => void handleSyncBalanceLogs(balanceLogs)}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  {logsBusy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+                  Sync
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="w-40">
+                  <Select
+                    value={logsFilterWalletId}
+                    onChange={setLogsFilterWalletId}
+                    ariaLabel="Filter dompet riwayat"
+                    options={[
+                      { value: 'ALL', label: 'Semua Dompet' },
+                      ...wallets.map((w) => ({ value: w.id, label: w.name })),
+                    ]}
+                  />
+                </div>
+                {balanceLogs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearLogs}
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 size={12} /> Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredBalanceLogs.length === 0 ? (
+              <p className="py-5 text-center text-xs text-zinc-400">
+                Belum ada riwayat override saldo. Log otomatis tercatat saat kamu mengubah saldo dompet manual atau saat Tutup Buku di Rekap Usaha.
+              </p>
+            ) : (
+              <div className="max-h-80 space-y-2 overflow-y-auto pr-0.5">
+                {filteredBalanceLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-100 bg-zinc-50/60 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-zinc-900">{log.walletName}</span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[9.5px] font-medium ${
+                            log.source === 'business_closing'
+                              ? 'border-blue-200 bg-blue-50 text-blue-700'
+                              : 'border-zinc-200 bg-white text-zinc-600'
+                          }`}
+                        >
+                          {log.source === 'business_closing' ? 'Tutup Buku' : 'Edit Manual'}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-zinc-500 tabular-nums">
+                        {new Date(log.createdAt).toLocaleString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        {' · '}
+                        {formatIDR(log.previousBalance)} →{' '}
+                        <strong className="text-zinc-800">{formatIDR(log.newBalance)}</strong>
+                        {log.note ? ` · ${log.note}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-xs font-semibold tabular-nums ${
+                          log.delta >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        {log.delta >= 0 ? '+' : ''}
+                        {formatIDR(log.delta)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLog(log.id)}
+                        aria-label="Hapus log"
+                        className="rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>

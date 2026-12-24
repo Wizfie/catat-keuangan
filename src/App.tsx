@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bell,
   Bot,
+  BriefcaseBusiness,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -37,6 +38,7 @@ import {
   shiftMonth,
 } from './utils/format';
 import { AnalyticsView } from './views/AnalyticsView';
+import { BusinessReviewView } from './views/BusinessReviewView';
 import { CategoriesView } from './views/CategoriesView';
 import { DashboardView } from './views/DashboardView';
 import { RemindersView } from './views/RemindersView';
@@ -59,6 +61,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; shortLabel: string; icon: ty
 ];
 
 const UTILITY_NAV_ITEMS: Array<{ id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
+  { id: 'business', label: 'Rekap Usaha', shortLabel: 'Rekap Usaha', icon: BriefcaseBusiness },
   { id: 'thermal', label: 'Cetak Struk Thermal', shortLabel: 'Cetak Struk', icon: Printer },
 ];
 
@@ -182,6 +185,8 @@ export default function App() {
         return <RemindersView />;
       case 'reports':
         return <ReportsView />;
+      case 'business':
+        return <BusinessReviewView />;
       case 'thermal':
         return <ThermalPrintApp embedded />;
       case 'telegram':
@@ -189,7 +194,7 @@ export default function App() {
     }
   };
 
-  const isThermalMode = activeTab === 'thermal';
+  const isThermalMode = activeTab === 'thermal' || activeTab === 'business';
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-950">
@@ -207,7 +212,10 @@ export default function App() {
                 </h1>
                 <p className="truncate text-[11px] text-zinc-500 tabular-nums">
                   {isDesktop && 'Net Worth '}
-                  <span className="font-medium text-blue-600">{formatCompactIDR(nw.netWorth)}</span>
+                  <span className="font-medium text-blue-600" title={formatIDR(nw.netWorth)}>
+                    <span className="sm:hidden">{formatCompactIDR(nw.netWorth)}</span>
+                    <span className="hidden sm:inline">{formatIDR(nw.netWorth)}</span>
+                  </span>
                 </p>
               </div>
             </div>
