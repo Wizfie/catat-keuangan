@@ -26,6 +26,11 @@ import {
 } from '../thermalReceipt';
 import { parsePlainTextReceipt } from '../receiptParser';
 import { parseTelegramMessage } from '../telegramParser';
+import {
+  computeReceivablesSummary,
+  computeReceivableStatus,
+  type ReceivableItem,
+} from '../../services/receivablesSync';
 
 describe('Calculated Numeric Input', () => {
   it('evaluates basic math with operator precedence', () => {
@@ -310,5 +315,67 @@ describe('Indonesian Thousand Separator Formatting', () => {
     // Pasting formatted Indonesian numbers
     expect(parseExpressionFromDisplay('1.500.000', '')).toBe('1500000');
     expect(parseExpressionFromDisplay('50.000', '')).toBe('50000');
+  });
+});
+
+describe('Receivables (Piutang) Helpers', () => {
+  it('computes open, partial, settled, overdue, and business totals accurately', () => {
+    const items: ReceivableItem[] = [
+      {
+        id: 'r1',
+        kind: 'business',
+        counterparty: 'Toko A',
+        description: 'Token PLN',
+        amount: 500_000,
+        paidAmount: 200_000,
+        payments: [],
+        status: computeReceivableStatus(500_000, 200_000),
+        startDate: '2026-12-01',
+        dueDate: '2026-12-10',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'r2',
+        kind: 'personal',
+        counterparty: 'Andi',
+        description: 'Pinjam makan',
+        amount: 100_000,
+        paidAmount: 0,
+        payments: [],
+        status: computeReceivableStatus(100_000, 0),
+        startDate: '2026-12-20',
+        dueDate: '2026-12-30',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'r3',
+        kind: 'business',
+        counterparty: 'Toko B',
+        description: 'PDAM',
+        amount: 150_000,
+        paidAmount: 150_000,
+        payments: [],
+        status: computeReceivableStatus(150_000, 150_000),
+        startDate: '2026-12-01',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    expect(items[0].status).toBe('partial');
+    expect(items[1].status).toBe('open');
+    expect(items[2].status).toBe('settled');
+
+    const summary = computeReceivablesSummary(items, '2026-12-24');
+    expect(summary.totalOpen).toBe(400_000);
+    expect(summary.businessOpen).toBe(300_000);
+    expect(summary.businessOpenCount).toBe(1);
+    expect(summary.personalOpen).toBe(100_000);
+    expect(summary.personalOpenCount).toBe(1);
+    expect(summary.openCount).toBe(2);
+    expect(summary.overdueCount).toBe(1);
+    expect(summary.settledCount).toBe(1);
   });
 });

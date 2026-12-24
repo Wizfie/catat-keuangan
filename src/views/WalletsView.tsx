@@ -2,6 +2,7 @@ import {
   ChevronDown,
   Cloud,
   CreditCard,
+  HandCoins,
   History,
   Loader2,
   Pencil,
@@ -19,6 +20,10 @@ import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import {
+  computeReceivablesSummary,
+  loadReceivables,
+} from '../services/receivablesSync';
+import {
   clearWalletBalanceLogsFromCloud,
   deleteWalletBalanceLogFromCloud,
   loadWalletBalanceLogs,
@@ -32,6 +37,7 @@ import type { Wallet, WalletKind, WalletSubType } from '../types/finance';
 import { computeBudgetStatuses, computeNetWorth } from '../utils/financeCalc';
 import { formatIDR } from '../utils/format';
 import { BudgetsView } from './BudgetsView';
+import { ReceivablesView } from './ReceivablesView';
 
 const SUBTYPES: Array<{ value: WalletSubType; label: string; kind: WalletKind; icon: string }> = [
   { value: 'cash', label: 'Tunai', kind: 'asset', icon: 'Banknote' },
@@ -46,7 +52,11 @@ const SUBTYPES: Array<{ value: WalletSubType; label: string; kind: WalletKind; i
 
 const COLORS = ['#2563eb', '#0284c7', '#3b82f6', '#6366f1', '#10b981', '#f97316', '#e11d48', '#8b5cf6'];
 
-export function WalletsView({ initialSection = 'wallets' }: { initialSection?: 'wallets' | 'budgets' }) {
+export function WalletsView({
+  initialSection = 'wallets',
+}: {
+  initialSection?: 'wallets' | 'budgets' | 'receivables';
+}) {
   const {
     wallets,
     budgets,
@@ -60,7 +70,10 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
     updateWallet,
     deleteWallet,
   } = useFinanceStore();
-  const [section, setSection] = useState<'wallets' | 'budgets'>(initialSection);
+  const [section, setSection] = useState<'wallets' | 'budgets' | 'receivables'>(initialSection);
+  const [openReceivablesCount, setOpenReceivablesCount] = useState<number>(
+    () => computeReceivablesSummary(loadReceivables()).openCount
+  );
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
@@ -190,22 +203,22 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      {/* Sub-tab switch: Dompet | Budget */}
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
+      {/* Sub-tab switch: Dompet | Budget | Piutang */}
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
         <button
           type="button"
           onClick={() => {
             setSection('wallets');
             setActiveTab('wallets');
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
+          className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
             section === 'wallets'
               ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
               : 'text-zinc-500 hover:text-zinc-900'
           }`}
         >
-          <WalletIcon size={13} />
-          <span>Dompet & Liabilitas</span>
+          <WalletIcon size={13} className="shrink-0" />
+          <span className="truncate">Dompet</span>
         </button>
         <button
           type="button"
@@ -213,17 +226,34 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
             setSection('budgets');
             setActiveTab('budgets');
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
+          className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
             section === 'budgets'
               ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
               : 'text-zinc-500 hover:text-zinc-900'
           }`}
         >
-          <ShieldAlert size={13} />
-          <span>Budget & Alert</span>
+          <ShieldAlert size={13} className="shrink-0" />
+          <span className="truncate">Budget</span>
           {alertBudgetCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
+            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
               {alertBudgetCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('receivables')}
+          className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
+            section === 'receivables'
+              ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
+              : 'text-zinc-500 hover:text-zinc-900'
+          }`}
+        >
+          <HandCoins size={13} className="shrink-0" />
+          <span className="truncate">Piutang</span>
+          {openReceivablesCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold text-white">
+              {openReceivablesCount}
             </span>
           )}
         </button>
@@ -231,6 +261,8 @@ export function WalletsView({ initialSection = 'wallets' }: { initialSection?: '
 
       {section === 'budgets' ? (
         <BudgetsView embedded />
+      ) : section === 'receivables' ? (
+        <ReceivablesView onOpenCountChange={setOpenReceivablesCount} />
       ) : (
         <>
       <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">

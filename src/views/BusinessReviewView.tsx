@@ -29,6 +29,11 @@ import {
 import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
 import {
+  computeReceivablesSummary,
+  loadReceivables,
+  syncReceivablesWithCloud,
+} from '../services/receivablesSync';
+import {
   deleteBusinessClosingFromCloud,
   syncBusinessClosingsWithCloud,
   upsertBusinessClosingToCloud,
@@ -139,6 +144,22 @@ export function BusinessReviewView() {
   });
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const [openBizReceivables, setOpenBizReceivables] = useState<{ total: number; count: number }>(() => {
+    const s = computeReceivablesSummary(loadReceivables());
+    return { total: s.businessOpen, count: s.businessOpenCount };
+  });
+
+  useEffect(() => {
+    let active = true;
+    void syncReceivablesWithCloud(loadReceivables()).then((res) => {
+      if (!active) return;
+      const s = computeReceivablesSummary(res.items);
+      setOpenBizReceivables({ total: s.businessOpen, count: s.businessOpenCount });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Wallet sync options during Tutup Buku
   const assetWallets = useMemo(
@@ -623,9 +644,32 @@ export function BusinessReviewView() {
               </section>
 
               <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3.5 sm:p-5">
-                <h3 className="text-sm font-semibold text-zinc-900">
-                  2. Piutang & Kewajiban Usaha
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-zinc-900">
+                    2. Piutang & Kewajiban Usaha
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const s = computeReceivablesSummary(loadReceivables());
+                      setOpenBizReceivables({ total: s.businessOpen, count: s.businessOpenCount });
+                      patchDraft({ receivables: s.businessOpen });
+                      setFeedback({
+                        ok: true,
+                        text: `Piutang usaha ditarik: ${formatIDR(s.businessOpen)} (${s.businessOpenCount} pelanggan belum lunas).`,
+                      });
+                    }}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100"
+                    title="Ambil total Piutang Usaha yang belum lunas dari tab Dompet → Piutang"
+                  >
+                    Tarik Piutang Usaha
+                    {openBizReceivables.count > 0 && (
+                      <span className="font-semibold tabular-nums">
+                        ({formatIDR(openBizReceivables.total)})
+                      </span>
+                    )}
+                  </button>
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <MoneyInput
                     label="Piutang Pelanggan (Belum Lunas)"

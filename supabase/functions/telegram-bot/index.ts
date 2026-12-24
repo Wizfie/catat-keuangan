@@ -972,11 +972,94 @@ const HELP_TEXT =
   `/hari — rekap hari ini\n` +
   `/minggu — rekap minggu ini (Sen–Min)\n` +
   `/budget — sisa limit budget bulan ini\n` +
+  `/piutang — daftar piutang / tagihan pelanggan\n` +
   `/saldo — saldo semua dompet\n` +
   `/networth — aset, liabilitas & Net Worth\n` +
   `/batal — hapus transaksi terakhir\n\n` +
-  `<b>Scan Screenshot:</b> Kirim langsung gambar / screenshot bukti bayar (PNG/JPG). Mendukung <code>OCR_SPACE_API_KEY</code> (non-AI) atau <code>GEMINI_API_KEY</code>.\n` +
-  `<b>Struk Campur:</b> Tekan tombol <code>✂️ Split</code> di bawah kartu transaksi — otomatis dikelompokkan bila pakai Gemini AI, atau input manual per baris bila pakai OCR non-AI / ketik biasa.`;
+  `<b>Scan Screenshot:</b> Kirim langsung gambar / screenshot bukti bayar (PNG/JPG). Mendukung <code>GEMINI_API_KEY</code>, <code>ARIA_ROUTER_API_KEY</code> (DeepSeek Vision), atau <code>OCR_SPACE_API_KEY</code> (non-AI).\n` +
+  `<b>Struk Campur:</b> Tekan tombol <code>✂️ Split</code> di bawah kartu transaksi — otomatis dikelompokkan bila pakai AI (Gemini/DeepSeek), atau input manual per baris bila pakai OCR non-AI / ketik biasa.`;
+
+interface ReceivableRow {
+  id: string;
+  kind: 'personal' | 'business';
+  counterparty: string;
+  description: string;
+  amount: number | string;
+  paid_amount: number | string;
+  status: 'open' | 'partial' | 'settled';
+  due_date: string | null;
+}
+
+function daysDiffIso(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  const a = Date.UTC(fy, fm - 1, fd);
+  const b = Date.UTC(ty, tm - 1, td);
+  return Math.round((b - a) / 86_400_000);
+}
+
+function buildReceivablesAlertMessage(rows: ReceivableRow[], todayIso: string, isSingle = false): string {
+  const openRows = rows.filter((r) => {
+    const rem = Math.max(0, Math.round(Number(r.amount) || 0) - Math.round(Number(r.paid_amount) || 0));
+    return r.status !== 'settled' && rem > 0;
+  });
+
+  if (openRows.length === 0) {
+    return '✅ <b>Tidak ada piutang aktif</b> — semua tagihan pelanggan & pribadi sudah lunas.';
+  }
+
+  const fmtLine = (r: ReceivableRow) => {
+    const rem = Math.max(0, Math.round(Number(r.amount) || 0) - Math.round(Number(r.paid_amount) || 0));
+    const kindLabel = r.kind === 'business' ? 'Usaha' : 'Pribadi';
+    const dueInfo = r.due_date
+      ? (() => {
+          const diff = daysDiffIso(todayIso, r.due_date);
+          if (diff < 0) return ` · <i>lewat ${Math.abs(diff)} hr</i>`;
+          if (diff === 0) return ` · <i>jatuh tempo hari ini</i>`;
+          return ` · <i>${formatDateID(r.due_date)} (${diff} hr lagi)</i>`;
+        })()
+      : '';
+    const desc = r.description?.trim() ? `\n  <i>${escHtml(r.description.trim())}</i>` : '';
+    return `• <b>${escHtml(r.counterparty)}</b> (${kindLabel}) — <b>${formatIDR(rem)}</b>${dueInfo}${desc}`;
+  };
+
+  if (isSingle && openRows.length === 1) {
+    const r = openRows[0];
+    const isOverdue = Boolean(r.due_date && r.due_date < todayIso);
+    const title = isOverdue ? '🚨 <b>Pengingat Tagih Piutang (Lewat Tempo)</b>' : '⏰ <b>Pengingat Tagih Piutang</b>';
+    return `${title}\n\n${fmtLine(r)}`;
+  }
+
+  const overdue: ReceivableRow[] = [];
+  const dueSoon: ReceivableRow[] = [];
+  const others: ReceivableRow[] = [];
+
+  for (const r of openRows) {
+    if (r.due_date) {
+      const diff = daysDiffIso(todayIso, r.due_date);
+      if (diff < 0) { overdue.push(r); continue; }
+      if (diff <= 3) { dueSoon.push(r); continue; }
+    }
+    others.push(r);
+  }
+
+  const bizTotal = openRows
+    .filter((r) => r.kind === 'business')
+    .reduce((s, r) => s + Math.max(0, Math.round(Number(r.amount) || 0) - Math.round(Number(r.paid_amount) || 0)), 0);
+  const perTotal = openRows
+    .filter((r) => r.kind !== 'business')
+    .reduce((s, r) => s + Math.max(0, Math.round(Number(r.amount) || 0) - Math.round(Number(r.paid_amount) || 0)), 0);
+
+  const sections: string[] = ['🧾 <b>Pengingat Tagih Piutang</b>'];
+  if (overdue.length) sections.push(`\n🚨 <b>Lewat Jatuh Tempo (${overdue.length}):</b>\n${overdue.map(fmtLine).join('\n')}`);
+  if (dueSoon.length) sections.push(`\n⏰ <b>Jatuh Tempo ≤ 3 Hari (${dueSoon.length}):</b>\n${dueSoon.map(fmtLine).join('\n')}`);
+  if (others.length) sections.push(`\n📋 <b>Aktif Lainnya (${others.length}):</b>\n${others.map(fmtLine).join('\n')}`);
+  sections.push(
+    `\n<b>Total Belum Lunas: ${formatIDR(bizTotal + perTotal)}</b>\n` +
+      `• Usaha: ${formatIDR(bizTotal)} · Pribadi: ${formatIDR(perTotal)}`
+  );
+  return sections.join('\n');
+}
 
 async function undoTransaction(tx: TxRow, userId: string, wallets: WalletRow[], nowIso: string): Promise<string> {
   const { error: delErr } = await supabase.from('transactions').delete().eq('id', tx.id).eq('user_id', userId);
@@ -1062,6 +1145,74 @@ Deno.serve(async (req) => {
     );
   }
   if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+
+  // Authenticated Web App action (e.g. send receivables reminder to owner's linked Telegram)
+  const postAuthHeader = req.headers.get('authorization') ?? '';
+  const postJwt = postAuthHeader.toLowerCase().startsWith('bearer ') ? postAuthHeader.slice(7).trim() : '';
+  if (postJwt) {
+    const { data: userData, error: userErr } = await supabase.auth.getUser(postJwt);
+    if (userErr || !userData?.user) {
+      return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...statusCors, 'Content-Type': 'application/json' },
+      });
+    }
+    const payload = (await req.json().catch(() => ({}))) as {
+      action?: string;
+      receivableId?: string;
+    };
+    if (payload.action === 'send_receivables_alert') {
+      const { data: linkRow } = await supabase
+        .from('telegram_links')
+        .select('telegram_chat_id')
+        .eq('user_id', userData.user.id)
+        .maybeSingle();
+      if (!linkRow?.telegram_chat_id) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Telegram belum tertaut. Kirim /link ke bot terlebih dulu.' }),
+          { status: 400, headers: { ...statusCors, 'Content-Type': 'application/json' } }
+        );
+      }
+      let q = supabase
+        .from('receivables')
+        .select('id, kind, counterparty, description, amount, paid_amount, status, due_date')
+        .eq('user_id', userData.user.id)
+        .neq('status', 'settled')
+        .order('due_date', { ascending: true, nullsFirst: false });
+      if (payload.receivableId) {
+        q = q.eq('id', String(payload.receivableId));
+      }
+      const { data: rcvRows, error: rcvErr } = await q;
+      if (rcvErr) {
+        return new Response(JSON.stringify({ ok: false, error: rcvErr.message }), {
+          status: 500,
+          headers: { ...statusCors, 'Content-Type': 'application/json' },
+        });
+      }
+      const todayIso = getWibNow().toISOString().slice(0, 10);
+      const alertMsg = buildReceivablesAlertMessage(
+        (rcvRows ?? []) as ReceivableRow[],
+        todayIso,
+        Boolean(payload.receivableId)
+      );
+      const tgRes = await sendTelegram(Number(linkRow.telegram_chat_id), alertMsg);
+      if (!tgRes) {
+        return new Response(JSON.stringify({ ok: false, error: 'Gagal mengirim pesan ke Telegram.' }), {
+          status: 502,
+          headers: { ...statusCors, 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, count: (rcvRows ?? []).length }), {
+        status: 200,
+        headers: { ...statusCors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+    return new Response(JSON.stringify({ ok: false, error: 'Unknown action' }), {
+      status: 400,
+      headers: { ...statusCors, 'Content-Type': 'application/json' },
+    });
+  }
+
   if (!TELEGRAM_WEBHOOK_SECRET) {
     console.error('TELEGRAM_WEBHOOK_SECRET is not configured — rejecting webhook request (fail-closed)');
     return new Response('Webhook secret not configured', { status: 500 });
@@ -1466,6 +1617,16 @@ Deno.serve(async (req) => {
     const totals = new Map<string, number>(dates.map((d) => [d, 0]));
     for (const t of weekTxs ?? []) totals.set(t.tx_date, (totals.get(t.tx_date) ?? 0) + Number(t.amount));
     await sendTelegram(chatId, `📊 <b>Pengeluaran Minggu Ini (Sen–Min)</b>\n${dates.map((d, i) => `• ${DAY_NAMES[i]}: ${formatIDR(totals.get(d) ?? 0)}${d === today ? ' 👈' : ''}`).join('\n')}\n\n<b>Total: ${formatIDR(Array.from(totals.values()).reduce((s, v) => s + v, 0))}</b>`);
+    return new Response('ok');
+  }
+  if (cmd === '/piutang') {
+    const { data: rcvRows } = await supabase
+      .from('receivables')
+      .select('id, kind, counterparty, description, amount, paid_amount, status, due_date')
+      .eq('user_id', userId)
+      .neq('status', 'settled')
+      .order('due_date', { ascending: true, nullsFirst: false });
+    await sendTelegram(chatId, buildReceivablesAlertMessage((rcvRows ?? []) as ReceivableRow[], today));
     return new Response('ok');
   }
   if (cmd === '/budget') {

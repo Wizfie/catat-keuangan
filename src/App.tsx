@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { QuickEntryPanel } from './components/QuickEntryPanel';
 import { TransactionDetailCard } from './components/TransactionDetailCard';
 import { InfoTooltip } from './components/InfoTooltip';
@@ -841,29 +842,14 @@ export default function App() {
         )}
 
         {/* Mobile Bottom Sheet */}
-        {mobileSheetOpen && !isDesktop && (
-          <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/40 backdrop-blur-[1px]"
-            onClick={() => setMobileSheetOpen(false)}
+        {!isDesktop && (
+          <MobileBottomSheet
+            open={mobileSheetOpen}
+            onClose={() => setMobileSheetOpen(false)}
+            title="Catat Transaksi & Scan Struk"
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="max-h-[92%] w-full max-w-lg overflow-y-auto rounded-t-2xl border-t border-zinc-200 bg-white p-4 pb-6 shadow-xl"
-            >
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-200" />
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-950">Catat Transaksi & Scan Struk</h2>
-                <button
-                  type="button"
-                  onClick={() => setMobileSheetOpen(false)}
-                  className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <QuickEntryPanel onSuccess={() => setMobileSheetOpen(false)} />
-            </div>
-          </div>
+            <QuickEntryPanel onSuccess={() => setMobileSheetOpen(false)} />
+          </MobileBottomSheet>
         )}
 
         {/* Mobile Transaction Detail Modal */}

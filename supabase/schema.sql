@@ -244,6 +244,36 @@ create policy "wallet_balance_logs_insert_own" on public.wallet_balance_logs for
 create policy "wallet_balance_logs_delete_own" on public.wallet_balance_logs for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- =============================================================================
+-- Receivables / Piutang Tracker (Pribadi & Usaha, dengan riwayat cicilan)
+-- =============================================================================
+create table if not exists public.receivables (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null default 'personal' check (kind in ('personal', 'business')),
+  counterparty text not null,
+  description text not null default '',
+  amount bigint not null check (amount > 0),
+  paid_amount bigint not null default 0 check (paid_amount >= 0),
+  payments jsonb not null default '[]'::jsonb,
+  status text not null default 'open' check (status in ('open', 'partial', 'settled')),
+  start_date date not null,
+  due_date date,
+  wallet_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_receivables_user_status_due
+  on public.receivables(user_id, status, due_date);
+
+alter table public.receivables enable row level security;
+
+create policy "receivables_select_own" on public.receivables for select to authenticated using ((select auth.uid()) = user_id);
+create policy "receivables_insert_own" on public.receivables for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "receivables_update_own" on public.receivables for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "receivables_delete_own" on public.receivables for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- =============================================================================
 -- Supabase Realtime Setup (idempotent)
 -- Enables live INSERT / UPDATE / DELETE streaming across devices, Bot Telegram,
 -- and iOS Shortcuts / Widget.

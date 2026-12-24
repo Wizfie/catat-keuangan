@@ -306,7 +306,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
     'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
+    <form onSubmit={handleSubmit} className="min-w-0 max-w-full space-y-3 overflow-x-hidden">
       {/* Segmented Tabs (shadcn style) */}
       <div className="grid grid-cols-4 gap-1 rounded-lg bg-zinc-100 p-1">
         {(
@@ -345,11 +345,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
             <p className="truncate text-xs font-medium text-zinc-900">Scan Screenshot</p>
             <InfoTooltip
               align="left"
-              text={
-                integration.geminiApiKey
-                  ? 'Upload screenshot bukti transfer/pembayaran (PNG/JPG/WebP) untuk ekstraksi otomatis dengan Gemini AI.'
-                  : 'Upload screenshot bukti transfer/pembayaran (PNG/JPG/WebP). Diproses 100% lokal & gratis di browser dengan Tesseract.js (tanpa API key).'
-              }
+              text="Upload screenshot bukti transfer/pembayaran (PNG/JPG/WebP). Saat login Supabase otomatis memakai AI server (Gemini → DeepSeek), atau OCR lokal gratis Tesseract.js jika offline."
             />
           </div>
         </div>
