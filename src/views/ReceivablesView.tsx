@@ -73,6 +73,13 @@ export function ReceivablesView({
     () => wallets.filter((w) => w.kind === 'asset' && !w.archived),
     [wallets]
   );
+  const defaultPersonalWalletId = useMemo(() => {
+    const pers =
+      assetWallets.find((w) => w.subType === 'cash' || /tunai|cash|pribadi/i.test(w.name)) ??
+      assetWallets.find((w) => !/bisnis|bussines|business|usaha|tabungan/i.test(w.name)) ??
+      assetWallets[0];
+    return pers?.id ?? '';
+  }, [assetWallets]);
 
   const [items, setItems] = useState<ReceivableItem[]>(() => loadReceivables());
   const [filterKind, setFilterKind] = useState<'ALL' | ReceivableKind>('ALL');
@@ -85,17 +92,17 @@ export function ReceivablesView({
   const [cloudOk, setCloudOk] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Add / Edit form
+  // Add / Edit form (default: Usaha / Pelanggan)
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [kind, setKind] = useState<ReceivableKind>('personal');
+  const [kind, setKind] = useState<ReceivableKind>('business');
   const [counterparty, setCounterparty] = useState('');
   const [description, setDescription] = useState('');
   const [amountDigits, setAmountDigits] = useState('');
   const [startDate, setStartDate] = useState(getTodayDateStr());
   const [dueDate, setDueDate] = useState('');
   const [affectWalletOnCreate, setAffectWalletOnCreate] = useState(false);
-  const [createWalletId, setCreateWalletId] = useState(assetWallets[0]?.id ?? '');
+  const [createWalletId, setCreateWalletId] = useState('');
   const [mergeWithMatch, setMergeWithMatch] = useState(true);
 
   // Inline Payment dialog
@@ -104,7 +111,7 @@ export function ReceivablesView({
   const [payDate, setPayDate] = useState(getTodayDateStr());
   const [payNote, setPayNote] = useState('');
   const [affectWalletOnPay, setAffectWalletOnPay] = useState(false);
-  const [payWalletId, setPayWalletId] = useState(assetWallets[0]?.id ?? '');
+  const [payWalletId, setPayWalletId] = useState('');
 
   // Inline Add-Debt dialog (adds to existing customer without creating duplicate)
   const [addingDebtId, setAddingDebtId] = useState<string | null>(null);
@@ -112,7 +119,7 @@ export function ReceivablesView({
   const [addDebtNote, setAddDebtNote] = useState('');
   const [addDebtDueDate, setAddDebtDueDate] = useState('');
   const [affectWalletOnAddDebt, setAffectWalletOnAddDebt] = useState(false);
-  const [addDebtWalletId, setAddDebtWalletId] = useState(assetWallets[0]?.id ?? '');
+  const [addDebtWalletId, setAddDebtWalletId] = useState('');
 
   // Expanded payment history
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
@@ -125,10 +132,10 @@ export function ReceivablesView({
   }, [summary.openCount, onOpenCountChange]);
 
   useEffect(() => {
-    if (!createWalletId && assetWallets[0]?.id) setCreateWalletId(assetWallets[0].id);
-    if (!payWalletId && assetWallets[0]?.id) setPayWalletId(assetWallets[0].id);
-    if (!addDebtWalletId && assetWallets[0]?.id) setAddDebtWalletId(assetWallets[0].id);
-  }, [assetWallets, createWalletId, payWalletId, addDebtWalletId]);
+    if (!createWalletId && defaultPersonalWalletId) setCreateWalletId(defaultPersonalWalletId);
+    if (!payWalletId && defaultPersonalWalletId) setPayWalletId(defaultPersonalWalletId);
+    if (!addDebtWalletId && defaultPersonalWalletId) setAddDebtWalletId(defaultPersonalWalletId);
+  }, [defaultPersonalWalletId, createWalletId, payWalletId, addDebtWalletId]);
 
   const handleSync = useCallback(async (current?: ReceivableItem[]) => {
     setSyncBusy(true);
@@ -189,14 +196,14 @@ export function ReceivablesView({
 
   const openAdd = () => {
     setEditingId(null);
-    setKind(activeKind === 'business' ? 'business' : 'personal');
+    setKind(activeKind === 'personal' ? 'personal' : 'business');
     setCounterparty('');
     setDescription('');
     setAmountDigits('');
     setStartDate(getTodayDateStr());
     setDueDate('');
     setAffectWalletOnCreate(false);
-    setCreateWalletId(assetWallets[0]?.id ?? '');
+    setCreateWalletId(defaultPersonalWalletId);
     setMergeWithMatch(true);
     setShowForm(true);
   };
@@ -210,7 +217,7 @@ export function ReceivablesView({
     setStartDate(item.startDate);
     setDueDate(item.dueDate ?? '');
     setAffectWalletOnCreate(false);
-    setCreateWalletId(item.walletId ?? assetWallets[0]?.id ?? '');
+    setCreateWalletId(item.walletId ?? defaultPersonalWalletId);
     setShowForm(true);
   };
 
@@ -262,13 +269,14 @@ export function ReceivablesView({
 
     // Merge into existing customer record when matched and user keeps merge enabled
     if (duplicateCandidate && mergeWithMatch) {
-      const usedWalletId = affectWalletOnCreate
-        ? applyWalletDeduction(
-            createWalletId,
-            amount,
-            `Tambah piutang (${duplicateCandidate.kind === 'business' ? 'Usaha' : 'Pribadi'}): ${duplicateCandidate.counterparty}`
-          )
-        : undefined;
+      const usedWalletId =
+        duplicateCandidate.kind === 'personal' && affectWalletOnCreate
+          ? applyWalletDeduction(
+              createWalletId,
+              amount,
+              `Tambah piutang (Pribadi): ${duplicateCandidate.counterparty}`
+            )
+          : undefined;
 
       const nextAmount = duplicateCandidate.amount + amount;
       const updated: ReceivableItem = {
@@ -293,13 +301,14 @@ export function ReceivablesView({
       return;
     }
 
-    const chosenWalletId = affectWalletOnCreate
-      ? applyWalletDeduction(
-          createWalletId,
-          amount,
-          `Beri piutang (${kind === 'business' ? 'Usaha' : 'Pribadi'}): ${cleanName}`
-        )
-      : undefined;
+    const chosenWalletId =
+      kind === 'personal' && affectWalletOnCreate
+        ? applyWalletDeduction(
+            createWalletId,
+            amount,
+            `Beri piutang (Pribadi): ${cleanName}`
+          )
+        : undefined;
 
     const created: ReceivableItem = {
       id: generateId('rcv'),
@@ -337,7 +346,7 @@ export function ReceivablesView({
     setAddDebtNote('');
     setAddDebtDueDate(item.dueDate ?? '');
     setAffectWalletOnAddDebt(false);
-    setAddDebtWalletId(item.walletId ?? assetWallets[0]?.id ?? '');
+    setAddDebtWalletId(item.walletId ?? defaultPersonalWalletId);
   };
 
   const handleConfirmAddDebt = (e: React.FormEvent, item: ReceivableItem) => {
@@ -345,13 +354,14 @@ export function ReceivablesView({
     const extraAmt = parseThousandDots(addDebtDigits);
     if (extraAmt <= 0) return;
 
-    const usedWalletId = affectWalletOnAddDebt
-      ? applyWalletDeduction(
-          addDebtWalletId,
-          extraAmt,
-          `Tambah piutang (${item.kind === 'business' ? 'Usaha' : 'Pribadi'}): ${item.counterparty}`
-        )
-      : undefined;
+    const usedWalletId =
+      item.kind === 'personal' && affectWalletOnAddDebt
+        ? applyWalletDeduction(
+            addDebtWalletId,
+            extraAmt,
+            `Tambah piutang (Pribadi): ${item.counterparty}`
+          )
+        : undefined;
 
     const nextAmount = item.amount + extraAmt;
     const updated: ReceivableItem = {
@@ -380,7 +390,7 @@ export function ReceivablesView({
     setPayDate(getTodayDateStr());
     setPayNote('');
     setAffectWalletOnPay(false);
-    setPayWalletId(item.walletId ?? assetWallets[0]?.id ?? '');
+    setPayWalletId(item.walletId ?? defaultPersonalWalletId);
   };
 
   const handleConfirmPayment = (e: React.FormEvent, item: ReceivableItem) => {
@@ -394,7 +404,7 @@ export function ReceivablesView({
     let walletId: string | undefined;
     let walletName: string | undefined;
 
-    if (affectWalletOnPay && payWalletId) {
+    if (item.kind === 'personal' && affectWalletOnPay && payWalletId) {
       const w = assetWallets.find((x) => x.id === payWalletId);
       if (w) {
         walletId = w.id;
@@ -722,21 +732,24 @@ export function ReceivablesView({
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
             <button
               type="button"
+              onClick={() => {
+                setKind('business');
+                setAffectWalletOnCreate(false);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
+                kind === 'business' ? 'bg-white text-blue-700 font-semibold shadow-2xs' : 'text-zinc-500'
+              }`}
+            >
+              <Briefcase size={13} /> Usaha / Pelanggan
+            </button>
+            <button
+              type="button"
               onClick={() => setKind('personal')}
               className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
                 kind === 'personal' ? 'bg-white text-zinc-950 font-semibold shadow-2xs' : 'text-zinc-500'
               }`}
             >
               <User size={13} /> Pribadi
-            </button>
-            <button
-              type="button"
-              onClick={() => setKind('business')}
-              className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
-                kind === 'business' ? 'bg-white text-blue-700 font-semibold shadow-2xs' : 'text-zinc-500'
-              }`}
-            >
-              <Briefcase size={13} /> Usaha / Pelanggan
             </button>
           </div>
 
@@ -837,7 +850,7 @@ export function ReceivablesView({
             />
           </div>
 
-          {!editingId && assetWallets.length > 0 && (
+          {!editingId && kind === 'personal' && assetWallets.length > 0 && (
             <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50/60 p-2.5">
               <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
                 <input
@@ -846,7 +859,7 @@ export function ReceivablesView({
                   onChange={(e) => setAffectWalletOnCreate(e.target.checked)}
                   className="rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
                 />
-                Catat ke Dompet (kurangi saldo & simpan di riwayat saldo)
+                Catat ke Dompet Pribadi (kurangi saldo dompet)
               </label>
               {affectWalletOnCreate && (
                 <Select
@@ -1153,7 +1166,7 @@ export function ReceivablesView({
                           placeholder="Keperluan tambahan (mis. Token PLN 50k)"
                           className={inputCls}
                         />
-                        {assetWallets.length > 0 && (
+                        {item.kind === 'personal' && assetWallets.length > 0 && (
                           <div className="space-y-2">
                             <label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
                               <input
@@ -1162,7 +1175,7 @@ export function ReceivablesView({
                                 onChange={(e) => setAffectWalletOnAddDebt(e.target.checked)}
                                 className="rounded border-zinc-300 text-blue-600"
                               />
-                              Catat ke Dompet (kurangi saldo dompet)
+                              Catat ke Dompet Pribadi (kurangi saldo dompet)
                             </label>
                             {affectWalletOnAddDebt && (
                               <Select
@@ -1229,7 +1242,7 @@ export function ReceivablesView({
                           placeholder="Catatan pembayaran (opsional)"
                           className={inputCls}
                         />
-                        {assetWallets.length > 0 && (
+                        {item.kind === 'personal' && assetWallets.length > 0 && (
                           <div className="space-y-2">
                             <label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
                               <input
@@ -1238,7 +1251,7 @@ export function ReceivablesView({
                                 onChange={(e) => setAffectWalletOnPay(e.target.checked)}
                                 className="rounded border-zinc-300 text-blue-600"
                               />
-                              Catat ke Dompet (tambah saldo & simpan di riwayat saldo)
+                              Catat ke Dompet Pribadi (tambah saldo dompet)
                             </label>
                             {affectWalletOnPay && (
                               <Select
