@@ -606,12 +606,13 @@ export function parseMarketplaceTextToThermal(
     cleanOrderNumber(rawOrder) ||
     (rawText.match(/\b(INV\/\d[\w/-]{4,}|\d{15,20})\b/)?.[1] ?? '');
 
-  // Shared bill/order amounts
+  // Shared bill/order amounts — preset defaultAdminFee always overrides receipt's admin fee when set (> 0)
   const parsedAdmin = extractAmountByLabel(
     lines,
     /\b(?:biaya\s*admin|biaya\s*layanan|biaya\s*penanganan|admin)\b/i
   );
-  const adminFee = parsedAdmin > 0 ? parsedAdmin : Math.max(0, defaultAdminFee);
+  const presetAdmin = Math.max(0, Math.round(defaultAdminFee));
+  const adminFee = presetAdmin > 0 ? presetAdmin : parsedAdmin;
 
   // PPOB / Bill Mode (AETRA, PDAM, PLN, BPJS, Internet, etc.) — deduplicates redundant rows!
   if (isBillReceipt(rawText)) {
@@ -702,7 +703,7 @@ export function parseMarketplaceTextToThermal(
       adminFee,
       shippingFee: 0,
       discount: 0,
-      manualTotal: printedTotal || billAmount + adminFee,
+      manualTotal: presetAdmin > 0 ? billAmount + adminFee : (printedTotal || billAmount + adminFee),
       autoTotal: true,
       boldTitle: true,
       boldTotal: true,
@@ -772,7 +773,7 @@ export function parseMarketplaceTextToThermal(
     adminFee,
     shippingFee,
     discount,
-    manualTotal: totalAmount || computed,
+    manualTotal: presetAdmin > 0 ? computed : (totalAmount || computed),
     autoTotal: true,
     boldTitle: true,
     boldTotal: true,
@@ -871,6 +872,10 @@ export async function parseScreenshotForThermal(
     engineLabel?: string
   ): ThermalReceiptData => {
     const parsedAdmin = Math.max(0, Math.round(Number(parsed.admin_fee) || 0));
+    const effectiveAdmin = fallbackAdmin > 0 ? fallbackAdmin : parsedAdmin;
+    const shippingFee = Math.max(0, Math.round(Number(parsed.shipping_fee) || 0));
+    const discount = Math.max(0, Math.round(Number(parsed.discount) || 0));
+    const parsedTotal = Math.max(0, Math.round(Number(parsed.total_amount) || 0));
     const kind: ThermalReceiptKind = parsed.kind === 'order' ? 'order' : 'bill';
     const detailRows: ThermalDetailRow[] = (parsed.detail_rows ?? []).map((r) => ({
       id: makeId('r'),
@@ -878,13 +883,39 @@ export async function parseScreenshotForThermal(
       value: r.value,
       bold: /idpel|pelanggan|nama/i.test(r.label),
     }));
-    const items: ThermalReceiptItem[] = (parsed.items ?? []).map((it, idx) => ({
+    const rawBillAmount = Math.max(0, Math.round(Number(parsed.bill_amount) || 0));
+    const billAmount =
+      rawBillAmount > 0
+        ? rawBillAmount
+        : kind === 'bill' && parsedTotal > 0
+          ? parsedAdmin > 0 && parsedTotal > parsedAdmin
+            ? parsedTotal - parsedAdmin
+            : parsedTotal
+          : 0;
+    const parsedItems: ThermalReceiptItem[] = (parsed.items ?? []).map((it, idx) => ({
       id: makeId('ti'),
       name: it.name || `Item ${idx + 1}`,
       qty: Math.max(1, Number(it.qty) || 1),
       price: Math.max(0, Math.round(Number(it.price) || 0)),
       bold: false,
     }));
+    const items: ThermalReceiptItem[] =
+      kind === 'order' && parsedItems.length === 0
+        ? [
+            {
+              id: makeId('ti'),
+              name: 'Pesanan',
+              qty: 1,
+              price: Math.max(0, parsedTotal - parsedAdmin - shippingFee + discount),
+              bold: false,
+            },
+          ]
+        : parsedItems;
+    const subtotal =
+      kind === 'bill'
+        ? billAmount
+        : items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.price), 0);
+    const computedTotal = Math.max(0, subtotal + effectiveAdmin + shippingFee - discount);
 
     return {
       kind,
@@ -902,15 +933,12 @@ export async function parseScreenshotForThermal(
         kind === 'bill' && detailRows.length === 0
           ? [{ id: makeId('r'), label: 'No. Pelanggan', value: '', bold: true }]
           : detailRows,
-      items:
-        kind === 'order' && items.length === 0
-          ? [{ id: makeId('ti'), name: 'Pesanan', qty: 1, price: Math.max(0, Math.round(Number(parsed.total_amount) || 0)), bold: false }]
-          : items,
-      billAmount: Math.max(0, Math.round(Number(parsed.bill_amount) || 0)),
-      adminFee: parsedAdmin > 0 ? parsedAdmin : fallbackAdmin,
-      shippingFee: Math.max(0, Math.round(Number(parsed.shipping_fee) || 0)),
-      discount: Math.max(0, Math.round(Number(parsed.discount) || 0)),
-      manualTotal: Math.max(0, Math.round(Number(parsed.total_amount) || 0)),
+      items,
+      billAmount,
+      adminFee: effectiveAdmin,
+      shippingFee,
+      discount,
+      manualTotal: fallbackAdmin > 0 ? computedTotal : (parsedTotal || computedTotal),
       autoTotal: true,
       boldTitle: true,
       boldTotal: true,

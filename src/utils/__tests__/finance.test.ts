@@ -225,13 +225,19 @@ describe('Thermal PPOB / Bill Parser', () => {
     expect(res.date).toBe('2026-12-20');
     expect(res.time).toBe('09:58');
     expect(res.billAmount).toBe(190717);
-    expect(res.adminFee).toBe(1000);
-    expect(computeThermalTotals(res).grandTotal).toBe(191717);
+    // Preset defaultAdminFee (2500) overrides receipt's admin fee (1000)
+    expect(res.adminFee).toBe(2500);
+    expect(computeThermalTotals(res).grandTotal).toBe(193217);
     expect(res.detailRows.map((r) => [r.label, r.value])).toEqual([
       ['No. Pelanggan', '6312959124'],
       ['Nama', 'MUCHAMAD MASDUKI'],
       ['Periode', '202612'],
     ]);
+
+    // When defaultAdminFee is 0 (not set), keeps parsed admin fee from receipt
+    const resNoDefault = parseMarketplaceTextToThermal(ocr, 'aetra.jpg', 0);
+    expect(resNoDefault.adminFee).toBe(1000);
+    expect(computeThermalTotals(resNoDefault).grandTotal).toBe(191717);
   });
 
   it('parses Tagihan PLN with wrapped name and applies default admin fee if missing', () => {

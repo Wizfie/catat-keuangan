@@ -394,15 +394,14 @@ export async function printViaBluetooth(
 }
 
 /**
- * Generates a sharp 203-DPI black-on-white PNG receipt (384px for 58mm, 576px for 80mm).
- * Works on iPhone Safari/WhatsApp & any free printer app as a zero-subscription fallback!
+ * Renders a sharp 203-DPI black-on-white thermal receipt onto an offscreen canvas.
  */
-export function downloadThermalPng(
+function renderThermalPngCanvas(
   profile: ThermalShopProfile,
   data: ThermalReceiptData,
   width: ThermalPaperWidth,
   fontSize: ThermalFontSize
-): string {
+): { canvas: HTMLCanvasElement; filename: string } {
   const pxW = width === '58' ? 384 : 576;
   const padX = 18;
   const baseFont = width === '58'
@@ -576,6 +575,28 @@ export function downloadThermalPng(
   }
 
   const filename = buildThermalFilename(data, 'png');
+  return { canvas, filename };
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Gagal membuat gambar PNG struk.'));
+    }, 'image/png');
+  });
+}
+
+/**
+ * Generates a sharp 203-DPI black-on-white PNG receipt (384px for 58mm, 576px for 80mm) and triggers download.
+ */
+export function downloadThermalPng(
+  profile: ThermalShopProfile,
+  data: ThermalReceiptData,
+  width: ThermalPaperWidth,
+  fontSize: ThermalFontSize
+): string {
+  const { canvas, filename } = renderThermalPngCanvas(profile, data, width, fontSize);
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
   a.download = filename;
@@ -583,4 +604,83 @@ export function downloadThermalPng(
   a.click();
   document.body.removeChild(a);
   return filename;
+}
+
+/**
+ * Generates a PNG File object of the thermal receipt ready for Web Share API (WhatsApp, etc.).
+ */
+export async function createThermalPngFile(
+  profile: ThermalShopProfile,
+  data: ThermalReceiptData,
+  width: ThermalPaperWidth,
+  fontSize: ThermalFontSize
+): Promise<{ file: File; blob: Blob; filename: string }> {
+  const { canvas, filename } = renderThermalPngCanvas(profile, data, width, fontSize);
+  const blob = await canvasToPngBlob(canvas);
+  const file = new File([blob], filename, { type: 'image/png' });
+  return { file, blob, filename };
+}
+
+/**
+ * Renders an uploaded receipt screenshot (with grayscale/contrast/brightness & optional header/footer)
+ * into a shareable PNG File object.
+ */
+export async function createFilteredImagePngFile(
+  imageDataUrl: string,
+  options: {
+    width: ThermalPaperWidth;
+    grayscale: boolean;
+    contrast: number;
+    brightness: number;
+    headerText?: string;
+    footerText?: string;
+  },
+  filename = `Struk-${new Date().toISOString().slice(0, 10)}.png`
+): Promise<{ file: File; blob: Blob; filename: string }> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Gagal memuat gambar struk.'));
+    el.src = imageDataUrl;
+  });
+
+  const pxW = options.width === '58' ? 384 : 576;
+  const padX = 14;
+  const drawW = pxW - padX * 2;
+  const drawH = Math.max(1, Math.round((img.height / Math.max(1, img.width)) * drawW));
+  const headerH = options.headerText?.trim() ? 32 : 0;
+  const footerH = options.footerText?.trim() ? 32 : 0;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = pxW;
+  canvas.height = 16 + headerH + drawH + footerH + 16;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let y = 16;
+  ctx.fillStyle = '#000000';
+  ctx.font = '700 18px "Courier New", Courier, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+
+  if (options.headerText?.trim()) {
+    ctx.fillText(options.headerText.trim(), pxW / 2, y);
+    y += headerH;
+  }
+
+  const contrast = Math.min(300, Math.max(50, Math.round(options.contrast)));
+  const brightness = Math.min(200, Math.max(50, Math.round(options.brightness)));
+  ctx.filter = `${options.grayscale ? 'grayscale(100%) ' : ''}contrast(${contrast}%) brightness(${brightness}%)`;
+  ctx.drawImage(img, padX, y, drawW, drawH);
+  ctx.filter = 'none';
+  y += drawH;
+
+  if (options.footerText?.trim()) {
+    ctx.fillText(options.footerText.trim(), pxW / 2, y + 8);
+  }
+
+  const blob = await canvasToPngBlob(canvas);
+  const file = new File([blob], filename, { type: 'image/png' });
+  return { file, blob, filename };
 }

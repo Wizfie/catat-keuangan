@@ -1,7 +1,6 @@
 import {
   Bluetooth,
   BluetoothConnected,
-  BookmarkPlus,
   Check,
   ChevronDown,
   Cloud,
@@ -17,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Share2,
   Store,
   Sun,
   Trash2,
@@ -34,6 +34,8 @@ import {
 } from '../services/thermalCloudSync';
 import {
   connectBluetoothPrinter,
+  createFilteredImagePngFile,
+  createThermalPngFile,
   disconnectBluetoothPrinter,
   downloadThermalPng,
   getConnectedPrinterName,
@@ -172,7 +174,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
   const [scanError, setScanError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadedId, setDownloadedId] = useState<string | null>(null);
-  const [savedFlash, setSavedFlash] = useState(false);
+  const [sharingId, setSharingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ id: number; text: string; tone: 'ok' | 'info' | 'err' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -302,8 +304,6 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         });
       }
       if (!silent) {
-        setSavedFlash(true);
-        window.setTimeout(() => setSavedFlash(false), 1800);
         const msg = existingMatch
           ? 'Struk sudah ada di Riwayat (tidak diduplikasi).'
           : effectiveEntry.mode === 'text' && cloudInfo.connected
@@ -524,18 +524,135 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     showToast('Jendela cetak dibuka & tersimpan ke Riwayat', 'info');
   };
 
+  const sharePngFile = async (
+    key: string,
+    file: File,
+    blob: Blob,
+    filename: string,
+    shareTitle: string,
+    saveHistory: boolean
+  ) => {
+    setSharingId(key);
+    try {
+      if (saveHistory) {
+        void saveCurrentToHistory(true);
+      }
+
+      const nav = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+      const shareData: ShareData = {
+        files: [file],
+        title: shareTitle,
+      };
+
+      if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare(shareData))) {
+        await nav.share(shareData);
+        if (saveHistory) {
+          setScanStatus(`Struk dibagikan (${filename}) & disimpan ke Riwayat.`);
+        }
+        showToast('Gambar struk siap dibagikan!', 'ok');
+        return;
+      }
+
+      // Desktop fallback: copy PNG image directly to clipboard so user can Paste (Ctrl+V) into WhatsApp Web
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          if (saveHistory) {
+            setScanStatus('Gambar struk disalin ke clipboard & disimpan ke Riwayat. Paste ke WhatsApp Web!');
+          }
+          showToast('Gambar disalin — langsung Paste (Ctrl+V) ke WhatsApp!', 'ok');
+          return;
+        } catch {
+          // Fall through to PNG download
+        }
+      }
+
+      // Final fallback: trigger PNG download
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (saveHistory) {
+        setScanStatus(`PNG diunduh (${filename}) & disimpan ke Riwayat. Kirim lewat WhatsApp.`);
+      }
+      showToast('Browser tidak mendukung share langsung — PNG diunduh untuk kirim ke WA', 'info');
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'Gagal membagikan gambar struk.';
+      setScanError(msg);
+      showToast(msg, 'err');
+    } finally {
+      setSharingId((prev) => (prev === key ? null : prev));
+    }
+  };
+
+  const handleShareTextPng = async (
+    key: string,
+    targetProfile: ThermalShopProfile,
+    targetData: ThermalReceiptData,
+    targetWidth: ThermalPaperWidth,
+    targetFontSize: ThermalFontSize,
+    saveHistory: boolean
+  ) => {
+    try {
+      const { file, blob, filename } = await createThermalPngFile(
+        targetProfile,
+        targetData,
+        targetWidth,
+        targetFontSize
+      );
+      await sharePngFile(key, file, blob, filename, filename.replace(/\.png$/i, ''), saveHistory);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat gambar struk.';
+      setScanError(msg);
+      showToast(msg, 'err');
+    }
+  };
+
+  const handleShareImageMode = async () => {
+    if (!previewUrl) return;
+    try {
+      const { file, blob, filename } = await createFilteredImagePngFile(previewUrl, {
+        width: paperWidth,
+        grayscale: imgGrayscale,
+        contrast: imgContrast,
+        brightness: imgBrightness,
+        headerText: imgHeader.trim() || undefined,
+        footerText: imgFooter.trim() || undefined,
+      });
+      await sharePngFile('preview-img', file, blob, filename, 'Struk Thermal', true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat gambar untuk dibagikan.';
+      setScanError(msg);
+      showToast(msg, 'err');
+    }
+  };
+
   const handleCopyPlainText = async (
     copyKey: string,
     targetProfile: ThermalShopProfile,
     targetData: ThermalReceiptData,
-    targetWidth: ThermalPaperWidth
+    targetWidth: ThermalPaperWidth,
+    saveHistory = false
   ) => {
     const txt = formatThermalPlainText(targetProfile, targetData, targetWidth);
     try {
       await navigator.clipboard.writeText(txt);
+      if (saveHistory) {
+        void saveCurrentToHistory(true);
+        setScanStatus('Teks struk disalin & disimpan ke Riwayat.');
+      }
       setCopiedId(copyKey);
       setTimeout(() => setCopiedId((prev) => (prev === copyKey ? null : prev)), 1800);
-      showToast('Teks struk disalin ke clipboard', 'ok');
+      showToast(saveHistory ? 'Teks disalin & tersimpan ke Riwayat' : 'Teks struk disalin ke clipboard', 'ok');
     } catch {
       setScanError('Gagal menyalin ke clipboard.');
       showToast('Gagal menyalin ke clipboard', 'err');
@@ -917,6 +1034,31 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         {normalized && (
                           <button
                             type="button"
+                            disabled={sharingId === entry.id}
+                            onClick={() =>
+                              void handleShareTextPng(
+                                entry.id,
+                                entry.profileSnapshot,
+                                normalized,
+                                entry.paperWidth,
+                                entry.fontSize,
+                                false
+                              )
+                            }
+                            title="Bagikan gambar struk ke WhatsApp"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                          >
+                            {sharingId === entry.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Share2 size={13} />
+                            )}
+                            Share
+                          </button>
+                        )}
+                        {normalized && (
+                          <button
+                            type="button"
                             onClick={() =>
                               handleDownloadPng(
                                 entry.id,
@@ -1199,7 +1341,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         </div>
                         <div>
                           <label className={labelCls}>
-                            Biaya Admin Default (otomatis jika OCR tidak ada admin)
+                            Biaya Admin Default (otomatis override biaya admin di struk)
                           </label>
                           <CurrencyInput
                             zeroAsEmpty
@@ -2132,7 +2274,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void handleCopyPlainText('preview', profile, data, paperWidth)}
+                            onClick={() => void handleCopyPlainText('preview', profile, data, paperWidth, true)}
                             className={`flex h-8 items-center justify-center gap-1 rounded-md border text-[11px] font-medium shadow-2xs transition active:scale-[0.97] ${
                               copiedId === 'preview'
                                 ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -2148,19 +2290,25 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void saveCurrentToHistory(false)}
-                            className={`flex h-8 items-center justify-center gap-1 rounded-md border text-[11px] font-medium shadow-2xs transition active:scale-[0.97] ${
-                              savedFlash
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
-                            }`}
+                            disabled={sharingId === 'preview'}
+                            onClick={() =>
+                              void handleShareTextPng(
+                                'preview',
+                                profile,
+                                data,
+                                paperWidth,
+                                fontSize,
+                                true
+                              )
+                            }
+                            className="flex h-8 items-center justify-center gap-1 rounded-md border border-blue-200 bg-blue-50 text-[11px] font-semibold text-blue-700 shadow-2xs transition hover:bg-blue-100 active:scale-[0.97] disabled:opacity-50"
                           >
-                            {savedFlash ? (
-                              <Check size={13} className="text-emerald-600" />
+                            {sharingId === 'preview' ? (
+                              <Loader2 size={13} className="animate-spin" />
                             ) : (
-                              <BookmarkPlus size={13} />
+                              <Share2 size={13} />
                             )}
-                            {savedFlash ? 'Tersimpan!' : 'Simpan'}
+                            Share WA
                           </button>
                         </div>
                       </>
@@ -2176,25 +2324,21 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         </button>
                         <button
                           type="button"
-                          disabled={!previewUrl}
-                          onClick={() => void saveCurrentToHistory(false)}
-                          className={`flex h-8 w-full items-center justify-center gap-1.5 rounded-md border text-xs font-medium shadow-2xs transition active:scale-[0.97] disabled:opacity-40 ${
-                            savedFlash
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                              : 'border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50'
-                          }`}
+                          disabled={!previewUrl || sharingId === 'preview-img'}
+                          onClick={() => void handleShareImageMode()}
+                          className="flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700 shadow-2xs transition hover:bg-blue-100 active:scale-[0.97] disabled:opacity-40"
                         >
-                          {savedFlash ? (
-                            <Check size={13} className="text-emerald-600" />
+                          {sharingId === 'preview-img' ? (
+                            <Loader2 size={13} className="animate-spin" />
                           ) : (
-                            <BookmarkPlus size={13} />
+                            <Share2 size={13} />
                           )}
-                          {savedFlash ? 'Tersimpan!' : 'Simpan ke Riwayat'}
+                          Share Gambar ke WA
                         </button>
                       </>
                     )}
                     <p className="text-center text-[10px] leading-relaxed text-zinc-400">
-                      Otomatis masuk <strong>Riwayat</strong> saat dicetak. Tanpa biaya langganan!
+                      Otomatis masuk <strong>Riwayat</strong> saat Share, Cetak, Unduh PNG, atau Salin.
                     </p>
                   </div>
                 </section>
