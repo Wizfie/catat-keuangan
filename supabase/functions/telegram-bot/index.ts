@@ -47,7 +47,7 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
 interface SubCategoryRow { id: string; name: string; }
-interface WalletRow { id: string; user_id: string; name: string; kind: 'asset' | 'liability'; sub_type: string; balance: number | string; archived: boolean; }
+interface WalletRow { id: string; user_id: string; name: string; kind: 'asset' | 'liability'; sub_type: string; balance: number | string; include_in_net_worth?: boolean | null; archived: boolean; }
 interface CategoryRow { id: string; name: string; type: 'expense' | 'income'; sub_categories: SubCategoryRow[] | null; }
 interface BudgetRow { id: string; category_id: string; sub_category_id: string | null; month_key: string; limit_amount: number | string; alert_threshold: number | string; notify_telegram: boolean; }
 interface SplitGroup { label: string; amount: number; category_id: string | null; sub_category_id: string | null; items_note: string; }
@@ -193,14 +193,17 @@ function computeWalletDeltas(wallets: WalletRow[], tx: Pick<TxRow, 'type' | 'amo
   const amount = Math.round(Number(tx.amount) || 0) * direction;
   const updates: Array<{ id: string; balance: number }> = [];
   for (const w of wallets) {
-    const bal = Number(w.balance) || 0;
-    if (tx.type === 'income' && w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : Math.max(0, bal + amount) });
-    else if (tx.type === 'expense' && w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal + amount) : Math.max(0, bal - amount) });
-    else if (tx.type === 'transfer') {
-      if (w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal + amount) : Math.max(0, bal - amount) });
-      else if (w.id === tx.to_wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : Math.max(0, bal + amount) });
+    const bal = Math.round(Number(w.balance) || 0);
+    if (tx.type === 'income' && w.id === tx.wallet_id) {
+      updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : bal + amount });
+    } else if (tx.type === 'expense' && w.id === tx.wallet_id) {
+      updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal + amount) : bal - amount });
+    } else if (tx.type === 'transfer') {
+      if (w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal + amount) : bal - amount });
+      else if (w.id === tx.to_wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : bal + amount });
     } else if (tx.type === 'debt_payment') {
-      if (w.id === tx.wallet_id || w.id === tx.to_wallet_id) updates.push({ id: w.id, balance: Math.max(0, bal - amount) });
+      if (w.id === tx.wallet_id) updates.push({ id: w.id, balance: w.kind === 'liability' ? Math.max(0, bal - amount) : bal - amount });
+      else if (w.id === tx.to_wallet_id) updates.push({ id: w.id, balance: Math.max(0, bal - amount) });
     }
   }
   return updates;
@@ -913,10 +916,10 @@ function buildTxKeyboard(tx: Pick<TxRow, 'id' | 'type' | 'receipt_meta'>): Inlin
   if (row3.length) rows.push(row3);
   return { inline_keyboard: rows };
 }
-function buildTwoColKeyboard(items: InlineButton[], backData: string): InlineMarkup {
+function buildTwoColKeyboard(items: InlineButton[], backData?: string): InlineMarkup {
   const rows: InlineButton[][] = [];
   for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
-  rows.push([{ text: '← Kembali', callback_data: backData }]);
+  if (backData) rows.push([{ text: '← Kembali', callback_data: backData }]);
   return { inline_keyboard: rows };
 }
 
@@ -961,23 +964,26 @@ async function downloadTelegramFile(fileId: string): Promise<{ base64: string; f
 }
 
 const HELP_TEXT =
-  `🤖 <b>DompetKu Bot — Panduan Cepat</b>\n\n` +
-  `<b>Catat Santai (urutan bebas, tanpa wajib -):</b>\n` +
-  `• Keluar: <code>kopi 18k gopay</code> · <code>35rb makan siang</code>\n` +
-  `• Jumlah otomatis: <code>kopi 20k + roti 15k bca</code>\n` +
+  `🤖 <b>DompetKu Bot</b>\n\n` +
+  `<b>Transaksi:</b>\n` +
+  `• Keluar: <code>kopi 18k gopay</code> · <code>35rb makan</code>\n` +
   `• Masuk: <code>masuk 5jt gaji bca</code> · <code>+250rb freelance</code>\n` +
-  `• Transfer: <code>tf 500k bca ke bibit</code>\n` +
-  `• Bayar Utang/CC: <code>bayar 1jt bca ke mandiri</code>\n\n` +
-  `<b>Menu Perintah:</b>\n` +
-  `/hari — rekap hari ini\n` +
-  `/minggu — rekap minggu ini (Sen–Min)\n` +
-  `/budget — sisa limit budget bulan ini\n` +
-  `/piutang — daftar piutang / tagihan pelanggan\n` +
-  `/saldo — saldo semua dompet\n` +
-  `/networth — aset, liabilitas & Net Worth\n` +
-  `/batal — hapus transaksi terakhir\n\n` +
-  `<b>Scan Screenshot:</b> Kirim langsung gambar / screenshot bukti bayar (PNG/JPG). Mendukung <code>GEMINI_API_KEY</code>, <code>ARIA_ROUTER_API_KEY</code> (DeepSeek Vision), atau <code>OCR_SPACE_API_KEY</code> (non-AI).\n` +
-  `<b>Struk Campur:</b> Tekan tombol <code>✂️ Split</code> di bawah kartu transaksi — otomatis dikelompokkan bila pakai AI (Gemini/DeepSeek), atau input manual per baris bila pakai OCR non-AI / ketik biasa.`;
+  `• Transfer / CC: <code>tf 500k bca ke bibit</code> · <code>bayar 1jt bca ke cc</code>\n\n` +
+  `<b>Piutang:</b>\n` +
+  `• Usaha: <code>piutang 150rb Pak Budi pln</code>\n` +
+  `• Pribadi: <code>piutang pribadi 100rb Andi</code>\n` +
+  `• Cicil / Lunas: <code>cicil piutang 50rb Budi</code> · <code>lunas Budi</code>\n\n` +
+  `<b>Menu:</b>\n` +
+  `/hari · /minggu · /budget · /piutang\n` +
+  `/saldo · /networth · /batal\n\n` +
+  `📸 Kirim screenshot struk untuk catat otomatis.`;
+
+interface ReceivablePayment {
+  id: string;
+  date: string;
+  amount: number;
+  note?: string;
+}
 
 interface ReceivableRow {
   id: string;
@@ -986,8 +992,176 @@ interface ReceivableRow {
   description: string;
   amount: number | string;
   paid_amount: number | string;
+  payments?: ReceivablePayment[] | null;
   status: 'open' | 'partial' | 'settled';
+  start_date?: string;
   due_date: string | null;
+}
+
+function genRcvId(): string {
+  return `rcv_${Date.now().toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`;
+}
+
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function parseReceivableDueDate(text: string, todayIso: string): { dueDate: string | null; cleaned: string } {
+  // tempo 5hari / tempo 5h / tempo 5 hr
+  const relMatch = text.match(/\btempo\s+(\d{1,3})\s*(?:hari|hr|h)\b/i);
+  if (relMatch) {
+    const days = Math.max(0, Number(relMatch[1]) || 0);
+    return {
+      dueDate: addDaysIso(todayIso, days),
+      cleaned: text.replace(relMatch[0], ' ').replace(/\s{2,}/g, ' ').trim(),
+    };
+  }
+  // tempo YYYY-MM-DD
+  const isoMatch = text.match(/\btempo\s+(\d{4}-\d{2}-\d{2})\b/i);
+  if (isoMatch) {
+    return {
+      dueDate: isoMatch[1],
+      cleaned: text.replace(isoMatch[0], ' ').replace(/\s{2,}/g, ' ').trim(),
+    };
+  }
+  // tempo DD/MM or DD-MM (or DD/MM/YYYY)
+  const dmMatch = text.match(/\btempo\s+(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/i);
+  if (dmMatch) {
+    const day = Number(dmMatch[1]);
+    const month = Number(dmMatch[2]);
+    const curYear = Number(todayIso.slice(0, 4));
+    const year = dmMatch[3]
+      ? dmMatch[3].length === 2
+        ? 2000 + Number(dmMatch[3])
+        : Number(dmMatch[3])
+      : curYear;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      let candidate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      if (!dmMatch[3] && candidate < todayIso) {
+        candidate = `${year + 1}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+      return {
+        dueDate: candidate,
+        cleaned: text.replace(dmMatch[0], ' ').replace(/\s{2,}/g, ' ').trim(),
+      };
+    }
+  }
+  return { dueDate: null, cleaned: text };
+}
+
+function splitCounterpartyAndDesc(raw: string): { counterparty: string; description: string } {
+  const clean = raw.trim();
+  if (!clean) return { counterparty: '', description: '' };
+  const sepMatch = clean.match(/^(.+?)\s*(?:-|:|,)\s*(.+)$/);
+  if (sepMatch) {
+    return { counterparty: capitalize(sepMatch[1]), description: capitalize(sepMatch[2]) };
+  }
+  const words = clean.split(/\s+/);
+  const honorifics = new Set(['pak', 'bpk', 'bp', 'bu', 'ibu', 'mas', 'mba', 'mbak', 'bang', 'kak', 'om', 'tante', 'toko', 'warung', 'pt', 'cv']);
+  if (words.length >= 2 && honorifics.has(words[0].toLowerCase().replace(/\.$/, ''))) {
+    return {
+      counterparty: capitalize(words.slice(0, 2).join(' ')),
+      description: capitalize(words.slice(2).join(' ')),
+    };
+  }
+  return {
+    counterparty: capitalize(words[0]),
+    description: capitalize(words.slice(1).join(' ')),
+  };
+}
+
+function parseCreateReceivableMessage(
+  rawText: string,
+  todayIso: string
+): { ok: true; kind: 'business' | 'personal'; amount: number; counterparty: string; description: string; dueDate: string | null } | { ok: false; error: string } {
+  let body = rawText.replace(/^(?:\/)?piutang\b/i, '').trim();
+  let kind: 'business' | 'personal' = 'business';
+
+  if (/#pribadi\b/i.test(body) || /^pribadi\b/i.test(body) || /\bpribadi$/i.test(body)) {
+    kind = 'personal';
+    body = body.replace(/#pribadi\b/gi, ' ').replace(/^pribadi\b/i, ' ').replace(/\bpribadi$/i, ' ').replace(/\s{2,}/g, ' ').trim();
+  } else if (/#(?:usaha|bisnis)\b/i.test(body) || /^(?:usaha|bisnis)\b/i.test(body)) {
+    kind = 'business';
+    body = body.replace(/#(?:usaha|bisnis)\b/gi, ' ').replace(/^(?:usaha|bisnis)\b/i, ' ').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  const { dueDate, cleaned: withoutDue } = parseReceivableDueDate(body, todayIso);
+  const { total, cleaned } = extractAmountsAndCleanText(withoutDue);
+  if (total <= 0) {
+    return {
+      ok: false,
+      error: 'Nominal piutang belum terbaca. Contoh: <code>piutang 150rb Pak Budi token pln</code> atau <code>piutang pribadi 100rb Andi pinjam makan</code>.',
+    };
+  }
+
+  const { counterparty, description } = splitCounterpartyAndDesc(cleaned);
+  if (!counterparty) {
+    return {
+      ok: false,
+      error: 'Nama pelanggan/peminjam belum diisi. Contoh: <code>piutang 150rb Pak Budi token pln</code>.',
+    };
+  }
+
+  return { ok: true, kind, amount: total, counterparty, description, dueDate };
+}
+
+function formatReceivableCard(r: ReceivableRow, heading?: string): string {
+  const amt = Math.round(Number(r.amount) || 0);
+  const paid = Math.round(Number(r.paid_amount) || 0);
+  const rem = Math.max(0, amt - paid);
+  const kindLabel = r.kind === 'business' ? 'Usaha (masuk Rekap Usaha)' : 'Pribadi (di luar Rekap Usaha)';
+  const statusLabel = r.status === 'settled' || rem <= 0 ? '✅ Lunas' : paid > 0 ? `⏳ Cicilan (sisa ${formatIDR(rem)})` : '🧾 Belum Lunas';
+  return (
+    `🧾 <b>${heading ?? 'Piutang Tercatat'}</b>\n` +
+    `• Nama: <b>${escHtml(r.counterparty)}</b>\n` +
+    `• Nominal: <b>${formatIDR(amt)}</b>${paid > 0 && rem > 0 ? ` <i>(dibayar ${formatIDR(paid)})</i>` : ''}\n` +
+    `• Jenis: ${kindLabel}\n` +
+    `• Status: ${statusLabel}` +
+    (r.description ? `\n• Keterangan: ${escHtml(r.description)}` : '') +
+    (r.due_date ? `\n• Jatuh Tempo: ${formatDateID(r.due_date)}` : '')
+  );
+}
+
+function buildReceivableKeyboard(r: ReceivableRow): InlineMarkup {
+  const rows: InlineButton[][] = [];
+  const topRow: InlineButton[] = [];
+  if (r.status !== 'settled') {
+    const toggleCb = safeCallback(`rk:${r.id}`);
+    if (toggleCb) {
+      topRow.push({
+        text: r.kind === 'business' ? '🔄 Ubah ke Pribadi' : '🔄 Ubah ke Usaha',
+        callback_data: toggleCb,
+      });
+    }
+    const settleCb = safeCallback(`rs:${r.id}`);
+    if (settleCb) topRow.push({ text: '✅ Lunas', callback_data: settleCb });
+  }
+  if (topRow.length > 0) rows.push(topRow);
+  const delCb = safeCallback(`rd:${r.id}`);
+  if (delCb) rows.push([{ text: '↩️ Hapus Piutang', callback_data: delCb }]);
+  return { inline_keyboard: rows };
+}
+
+function buildReceivablesListKeyboard(rows: ReceivableRow[]): InlineMarkup | undefined {
+  const openRows = rows
+    .filter((r) => {
+      const rem = Math.max(0, Math.round(Number(r.amount) || 0) - Math.round(Number(r.paid_amount) || 0));
+      return r.status !== 'settled' && rem > 0;
+    })
+    .slice(0, 6);
+  if (openRows.length === 0) return undefined;
+  const buttons: InlineButton[] = [];
+  for (const r of openRows) {
+    const rem = Math.max(0, Math.round(Number(r.amount) || 0) - Math.round(Number(r.paid_amount) || 0));
+    const cb = safeCallback(`rs:${r.id}`);
+    if (cb) {
+      const compact = rem >= 1_000_000 ? `${(rem / 1_000_000).toFixed(1).replace('.0', '')}jt` : rem >= 1_000 ? `${Math.round(rem / 1_000)}rb` : String(rem);
+      buttons.push({ text: `✅ ${shortLabel(r.counterparty, 11)} (${compact})`, callback_data: cb });
+    }
+  }
+  return buttons.length > 0 ? buildTwoColKeyboard(buttons) : undefined;
 }
 
 function daysDiffIso(fromIso: string, toIso: string): number {
@@ -1238,6 +1412,79 @@ Deno.serve(async (req) => {
     if (!linkRow?.user_id) { await answerCallback(callbackId, 'Akun belum ditautkan.', true); return new Response('ok'); }
     const userId: string = linkRow.user_id;
     const [action, txId, targetId] = data.split(':');
+
+    // Receivable inline actions: rk (toggle kind), rs (settle), rd (delete/undo)
+    if (action === 'rk' || action === 'rs' || action === 'rd') {
+      const rcvId = txId;
+      const { data: rcvRow } = await supabase
+        .from('receivables')
+        .select('id, kind, counterparty, description, amount, paid_amount, payments, status, start_date, due_date')
+        .eq('id', rcvId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (!rcvRow) {
+        await answerCallback(callbackId, 'Piutang sudah tidak ada atau sudah dihapus.', true);
+        await editTelegram(chatId, messageId, 'ℹ️ <i>Data piutang ini sudah dihapus sebelumnya.</i>');
+        return new Response('ok');
+      }
+
+      const rcv = rcvRow as ReceivableRow;
+      try {
+        if (action === 'rk') {
+          const nextKind: 'business' | 'personal' = rcv.kind === 'business' ? 'personal' : 'business';
+          const { error: updErr } = await supabase
+            .from('receivables')
+            .update({ kind: nextKind, updated_at: nowIso })
+            .eq('id', rcv.id)
+            .eq('user_id', userId);
+          if (updErr) throw new Error(updErr.message);
+          const updated: ReceivableRow = { ...rcv, kind: nextKind };
+          await answerCallback(callbackId, `Jenis → ${nextKind === 'business' ? 'Usaha' : 'Pribadi'}`);
+          await editTelegram(
+            chatId,
+            messageId,
+            formatReceivableCard(updated, `Piutang Diubah ke ${nextKind === 'business' ? 'Usaha' : 'Pribadi'}`),
+            buildReceivableKeyboard(updated)
+          );
+        } else if (action === 'rs') {
+          const amt = Math.round(Number(rcv.amount) || 0);
+          const paid = Math.round(Number(rcv.paid_amount) || 0);
+          const rem = Math.max(0, amt - paid);
+          const todayIso = getWibNow().toISOString().slice(0, 10);
+          const prevPayments = Array.isArray(rcv.payments) ? rcv.payments : [];
+          const nextPayments: ReceivablePayment[] =
+            rem > 0
+              ? [...prevPayments, { id: `pay_${Date.now().toString(36)}`, date: todayIso, amount: rem, note: 'Lunas via Telegram' }]
+              : prevPayments;
+          const { error: updErr } = await supabase
+            .from('receivables')
+            .update({ paid_amount: amt, payments: nextPayments, status: 'settled', updated_at: nowIso })
+            .eq('id', rcv.id)
+            .eq('user_id', userId);
+          if (updErr) throw new Error(updErr.message);
+          const updated: ReceivableRow = { ...rcv, paid_amount: amt, payments: nextPayments, status: 'settled' };
+          await answerCallback(callbackId, `Piutang ${rcv.counterparty} lunas!`);
+          await editTelegram(chatId, messageId, formatReceivableCard(updated, 'Piutang Lunas'));
+        } else if (action === 'rd') {
+          const { error: delErr } = await supabase
+            .from('receivables')
+            .delete()
+            .eq('id', rcv.id)
+            .eq('user_id', userId);
+          if (delErr) throw new Error(delErr.message);
+          await answerCallback(callbackId, 'Piutang dihapus');
+          await editTelegram(
+            chatId,
+            messageId,
+            `↩️ <b>Piutang Dihapus</b>\n${escHtml(rcv.counterparty)} — <b>${formatIDR(Number(rcv.amount))}</b> sudah dihapus.`
+          );
+        }
+      } catch (err) {
+        await answerCallback(callbackId, err instanceof Error ? err.message : 'Terjadi kesalahan', true);
+      }
+      return new Response('ok');
+    }
 
     const [{ data: txRow }, { data: wallets }, { data: categories }, { data: budgets }] = await Promise.all([
       supabase.from('transactions').select('*').eq('id', txId).eq('user_id', userId).maybeSingle(),
@@ -1594,13 +1841,13 @@ Deno.serve(async (req) => {
   if (cmd === '/start' || cmd === '/help') { await sendTelegram(chatId, HELP_TEXT); return new Response('ok'); }
   if (cmd === '/saldo') {
     const assets = walletList.filter((w) => w.kind === 'asset'); const liabs = walletList.filter((w) => w.kind === 'liability');
-    await sendTelegram(chatId, ['💼 <b>Saldo Multi Dompet</b>', ...assets.map((w) => `• ${escHtml(w.name)}: <b>${formatIDR(Number(w.balance))}</b>`), ...(liabs.length ? ['', '💳 <b>Liabilitas</b>', ...liabs.map((w) => `• ${escHtml(w.name)}: -${formatIDR(Number(w.balance))}`)] : [])].join('\n'));
+    await sendTelegram(chatId, ['💼 <b>Saldo Multi Dompet</b>', ...assets.map((w) => `• ${escHtml(w.name)}: <b>${formatIDR(Number(w.balance))}</b>${w.include_in_net_worth === false ? ' <i>(di luar aset)</i>' : ''}`), ...(liabs.length ? ['', '💳 <b>Liabilitas</b>', ...liabs.map((w) => `• ${escHtml(w.name)}: -${formatIDR(Number(w.balance))}`)] : [])].join('\n'));
     return new Response('ok');
   }
   if (cmd === '/networth') {
-    const assets = walletList.filter((w) => w.kind === 'asset').reduce((s, w) => s + Number(w.balance), 0);
+    const includedAssets = walletList.filter((w) => w.kind === 'asset' && w.include_in_net_worth !== false).reduce((s, w) => s + Number(w.balance), 0);
     const liab = walletList.filter((w) => w.kind === 'liability').reduce((s, w) => s + Number(w.balance), 0);
-    await sendTelegram(chatId, `📊 <b>Net Worth Anda</b>\n• Total Aset: ${formatIDR(assets)}\n• Total Liabilitas: -${formatIDR(liab)}\n• <b>Net Worth: ${formatIDR(assets - liab)}</b>`);
+    await sendTelegram(chatId, `📊 <b>Net Worth Anda</b>\n• Total Aset: ${formatIDR(includedAssets)}\n• Total Liabilitas: -${formatIDR(liab)}\n• <b>Net Worth: ${formatIDR(includedAssets - liab)}</b>`);
     return new Response('ok');
   }
   if (cmd === '/hari') {
@@ -1619,14 +1866,159 @@ Deno.serve(async (req) => {
     await sendTelegram(chatId, `📊 <b>Pengeluaran Minggu Ini (Sen–Min)</b>\n${dates.map((d, i) => `• ${DAY_NAMES[i]}: ${formatIDR(totals.get(d) ?? 0)}${d === today ? ' 👈' : ''}`).join('\n')}\n\n<b>Total: ${formatIDR(Array.from(totals.values()).reduce((s, v) => s + v, 0))}</b>`);
     return new Response('ok');
   }
-  if (cmd === '/piutang') {
+  if (cmd === '/piutang' && text.trim().toLowerCase() === '/piutang') {
     const { data: rcvRows } = await supabase
       .from('receivables')
       .select('id, kind, counterparty, description, amount, paid_amount, status, due_date')
       .eq('user_id', userId)
       .neq('status', 'settled')
       .order('due_date', { ascending: true, nullsFirst: false });
-    await sendTelegram(chatId, buildReceivablesAlertMessage((rcvRows ?? []) as ReceivableRow[], today));
+    const list = (rcvRows ?? []) as ReceivableRow[];
+    await sendTelegram(chatId, buildReceivablesAlertMessage(list, today), buildReceivablesListKeyboard(list));
+    return new Response('ok');
+  }
+
+  // Create Receivable via chat: "piutang 150rb Pak Budi token pln" or "piutang pribadi 100rb Andi pinjam makan"
+  if (/^(?:\/)?piutang\b\s+.+/i.test(text)) {
+    const parsedRcv = parseCreateReceivableMessage(text, today);
+    if (!parsedRcv.ok) {
+      await sendTelegram(chatId, `❌ ${parsedRcv.error}`);
+      return new Response('ok');
+    }
+    const rcvId = genRcvId();
+    const { error: insErr } = await supabase.from('receivables').insert({
+      id: rcvId,
+      user_id: userId,
+      kind: parsedRcv.kind,
+      counterparty: parsedRcv.counterparty,
+      description: parsedRcv.description,
+      amount: parsedRcv.amount,
+      paid_amount: 0,
+      payments: [],
+      status: 'open',
+      start_date: today,
+      due_date: parsedRcv.dueDate,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (insErr) {
+      await sendTelegram(chatId, `❌ Gagal menyimpan piutang: ${escHtml(insErr.message)}`);
+      return new Response('ok');
+    }
+    const created: ReceivableRow = {
+      id: rcvId,
+      kind: parsedRcv.kind,
+      counterparty: parsedRcv.counterparty,
+      description: parsedRcv.description,
+      amount: parsedRcv.amount,
+      paid_amount: 0,
+      payments: [],
+      status: 'open',
+      start_date: today,
+      due_date: parsedRcv.dueDate,
+    };
+    await sendTelegram(chatId, formatReceivableCard(created), buildReceivableKeyboard(created));
+    return new Response('ok');
+  }
+
+  // Settle Receivable via chat: "lunas piutang Budi" or "lunas Budi"
+  const settleMatch = text.match(/^(?:\/)?lunas(?:\s+piutang)?\s+(.+)$/i);
+  if (settleMatch) {
+    const query = settleMatch[1].trim().toLowerCase();
+    const { data: openRows } = await supabase
+      .from('receivables')
+      .select('id, kind, counterparty, description, amount, paid_amount, payments, status, start_date, due_date')
+      .eq('user_id', userId)
+      .neq('status', 'settled')
+      .order('created_at', { ascending: false });
+    const matches = ((openRows ?? []) as ReceivableRow[]).filter((r) =>
+      r.counterparty.toLowerCase().includes(query)
+    );
+    if (matches.length === 0) {
+      await sendTelegram(chatId, `ℹ️ Piutang aktif atas nama <b>${escHtml(settleMatch[1].trim())}</b> tidak ditemukan. Ketik /piutang untuk melihat daftar.`);
+      return new Response('ok');
+    }
+    if (matches.length > 1) {
+      await sendTelegram(
+        chatId,
+        `Ditemukan ${matches.length} piutang yang cocok. Pilih yang mau dilunasi:`,
+        buildReceivablesListKeyboard(matches)
+      );
+      return new Response('ok');
+    }
+    const rcv = matches[0];
+    const amt = Math.round(Number(rcv.amount) || 0);
+    const paid = Math.round(Number(rcv.paid_amount) || 0);
+    const rem = Math.max(0, amt - paid);
+    const prevPayments = Array.isArray(rcv.payments) ? rcv.payments : [];
+    const nextPayments: ReceivablePayment[] =
+      rem > 0
+        ? [...prevPayments, { id: `pay_${Date.now().toString(36)}`, date: today, amount: rem, note: 'Lunas via Telegram' }]
+        : prevPayments;
+    const { error: updErr } = await supabase
+      .from('receivables')
+      .update({ paid_amount: amt, payments: nextPayments, status: 'settled', updated_at: nowIso })
+      .eq('id', rcv.id)
+      .eq('user_id', userId);
+    if (updErr) {
+      await sendTelegram(chatId, `❌ Gagal melunasi piutang: ${escHtml(updErr.message)}`);
+      return new Response('ok');
+    }
+    await sendTelegram(
+      chatId,
+      formatReceivableCard({ ...rcv, paid_amount: amt, payments: nextPayments, status: 'settled' }, 'Piutang Lunas')
+    );
+    return new Response('ok');
+  }
+
+  // Partial payment on Receivable via chat: "cicil piutang 50rb Budi" or "bayar piutang 50rb Budi"
+  const partialRcvMatch = text.match(/^(?:\/)?(?:cicil|bayar)\s+piutang\s+(.+)$/i);
+  if (partialRcvMatch) {
+    const { total: payAmt, cleaned: targetName } = extractAmountsAndCleanText(partialRcvMatch[1]);
+    if (payAmt <= 0 || !targetName.trim()) {
+      await sendTelegram(chatId, '❌ Format salah. Contoh: <code>cicil piutang 50rb Budi</code> atau <code>bayar piutang 100rb Pak Budi</code>.');
+      return new Response('ok');
+    }
+    const query = targetName.trim().toLowerCase();
+    const { data: openRows } = await supabase
+      .from('receivables')
+      .select('id, kind, counterparty, description, amount, paid_amount, payments, status, start_date, due_date')
+      .eq('user_id', userId)
+      .neq('status', 'settled')
+      .order('created_at', { ascending: false });
+    const matches = ((openRows ?? []) as ReceivableRow[]).filter((r) =>
+      r.counterparty.toLowerCase().includes(query)
+    );
+    if (matches.length === 0) {
+      await sendTelegram(chatId, `ℹ️ Piutang aktif atas nama <b>${escHtml(targetName.trim())}</b> tidak ditemukan. Ketik /piutang untuk melihat daftar.`);
+      return new Response('ok');
+    }
+    const rcv = matches[0];
+    const amt = Math.round(Number(rcv.amount) || 0);
+    const prevPaid = Math.round(Number(rcv.paid_amount) || 0);
+    const appliedPay = Math.min(Math.max(0, amt - prevPaid), payAmt);
+    const nextPaid = prevPaid + appliedPay;
+    const nextStatus: 'open' | 'partial' | 'settled' = nextPaid >= amt ? 'settled' : nextPaid > 0 ? 'partial' : 'open';
+    const prevPayments = Array.isArray(rcv.payments) ? rcv.payments : [];
+    const nextPayments: ReceivablePayment[] = [
+      ...prevPayments,
+      { id: `pay_${Date.now().toString(36)}`, date: today, amount: appliedPay, note: 'Cicilan via Telegram' },
+    ];
+    const { error: updErr } = await supabase
+      .from('receivables')
+      .update({ paid_amount: nextPaid, payments: nextPayments, status: nextStatus, updated_at: nowIso })
+      .eq('id', rcv.id)
+      .eq('user_id', userId);
+    if (updErr) {
+      await sendTelegram(chatId, `❌ Gagal mencatat cicilan piutang: ${escHtml(updErr.message)}`);
+      return new Response('ok');
+    }
+    const updated: ReceivableRow = { ...rcv, paid_amount: nextPaid, payments: nextPayments, status: nextStatus };
+    await sendTelegram(
+      chatId,
+      formatReceivableCard(updated, nextStatus === 'settled' ? 'Piutang Lunas' : `Cicilan +${formatIDR(appliedPay)} Dicatat`),
+      nextStatus === 'settled' ? undefined : buildReceivableKeyboard(updated)
+    );
     return new Response('ok');
   }
   if (cmd === '/budget') {

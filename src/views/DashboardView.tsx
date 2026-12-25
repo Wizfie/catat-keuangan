@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
-  BellRing,
   Bot,
   Camera,
   ChevronRight,
@@ -10,15 +9,14 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
-import { useMemo } from 'react';
-import { Area, AreaChart, LabelList, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { useMemo, useState } from 'react';
 import { IconBadge } from '../components/IconBadge';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { useFinanceStore } from '../store/useFinanceStore';
 import {
   computeBudgetStatuses,
-  computeCashflowSeries,
+  computeCategoryBreakdown,
   computeMonthlySummary,
   computeNetWorth,
   computeWeeklySpending,
@@ -43,18 +41,23 @@ export function DashboardView() {
     markReminderDoneThisMonth,
   } = useFinanceStore();
 
+  const [panelTab, setPanelTab] = useState<'category' | 'budget' | 'reminder'>('category');
+
   const nw = useMemo(() => computeNetWorth(wallets), [wallets]);
   const summary = useMemo(
     () => computeMonthlySummary(transactions, selectedMonth, monthCutoffDay),
     [transactions, selectedMonth, monthCutoffDay]
   );
   const budgetStatuses = useMemo(
-    () => computeBudgetStatuses(budgets, transactions, categories, selectedMonth, monthCutoffDay),
+    () =>
+      [...computeBudgetStatuses(budgets, transactions, categories, selectedMonth, monthCutoffDay)].sort(
+        (a, b) => b.percent - a.percent
+      ),
     [budgets, transactions, categories, selectedMonth, monthCutoffDay]
   );
-  const cashflowSeries = useMemo(
-    () => computeCashflowSeries(transactions, selectedMonth, 6, monthCutoffDay),
-    [transactions, selectedMonth, monthCutoffDay]
+  const categoryBreakdown = useMemo(
+    () => computeCategoryBreakdown(transactions, categories, selectedMonth, 'expense', monthCutoffDay),
+    [transactions, categories, selectedMonth, monthCutoffDay]
   );
   const weekly = useMemo(() => computeWeeklySpending(transactions), [transactions]);
   const weeklyMax = useMemo(
@@ -62,6 +65,7 @@ export function DashboardView() {
     [weekly]
   );
   const dueReminders = useMemo(() => getActiveReminders(reminders), [reminders]);
+  const enabledReminders = useMemo(() => reminders.filter((r) => r.enabled), [reminders]);
 
   const warningBudgets = budgetStatuses.filter((b) => b.status === 'exceeded' || b.status === 'warning');
   const recentTxs = useMemo(
@@ -95,13 +99,6 @@ export function DashboardView() {
               {formatIDR(nw.netWorth)}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('wallets')}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-50 hover:text-zinc-950 sm:h-8 sm:px-2.5 sm:text-xs"
-          >
-            {wallets.filter((w) => !w.archived).length} Dompet <ChevronRight size={12} />
-          </button>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-3 border-t border-zinc-100 pt-3 sm:mt-4 sm:grid-cols-3 sm:pt-4">
@@ -110,11 +107,6 @@ export function DashboardView() {
             <p className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 sm:text-base">
               {formatIDR(nw.totalAssets)}
             </p>
-            {nw.excludedAssetWallets.length > 0 && (
-              <p className="mt-0.5 text-[10px] text-zinc-400 tabular-nums">
-                +{formatIDR(nw.excludedAssets)} di luar aset
-              </p>
-            )}
           </div>
           <div>
             <p className="text-[11px] font-medium text-zinc-500">Total Liabilitas</p>
@@ -341,24 +333,217 @@ export function DashboardView() {
         </div>
       </section>
 
-      {/* Active Reminders */}
-      {dueReminders.length > 0 && (
-        <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
-              <BellRing size={14} className="text-blue-600" /> Pengingat Aktif ({dueReminders.length})
+      {/* Switchable Summary Card: Kategori | Budget | Pengingat */}
+      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+              {panelTab === 'category'
+                ? 'Pengeluaran per Kategori'
+                : panelTab === 'budget'
+                  ? 'Progres Budget'
+                  : 'Pengingat'}
             </h3>
+            <InfoTooltip
+              align="left"
+              text={
+                panelTab === 'category'
+                  ? `Top kategori pengeluaran untuk periode ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}.`
+                  : panelTab === 'budget'
+                    ? `Pantau pemakaian batas budget untuk periode ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}.`
+                    : 'Pengingat pencatatan harian dan tagihan rutin yang aktif.'
+              }
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-[11px] font-medium">
+              {[
+                { id: 'category' as const, label: 'Kategori', count: 0, danger: false },
+                {
+                  id: 'budget' as const,
+                  label: 'Budget',
+                  count: warningBudgets.length,
+                  danger: warningBudgets.some((b) => b.status === 'exceeded'),
+                },
+                {
+                  id: 'reminder' as const,
+                  label: 'Pengingat',
+                  count: dueReminders.length,
+                  danger: dueReminders.some((r) => r.status === 'overdue'),
+                },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setPanelTab(t.id)}
+                  className={`inline-flex items-center gap-1 rounded-sm px-2 py-1 transition ${
+                    panelTab === t.id
+                      ? 'bg-white text-zinc-950 shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-900'
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {t.count > 0 && (
+                    <span
+                      className={`inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-semibold text-white tabular-nums ${
+                        t.danger ? 'bg-rose-600' : 'bg-blue-600'
+                      }`}
+                    >
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
-              onClick={() => setActiveTab('reminders')}
-              className="text-xs font-medium text-blue-600 hover:underline"
+              onClick={() =>
+                setActiveTab(
+                  panelTab === 'category'
+                    ? 'analytics'
+                    : panelTab === 'budget'
+                      ? 'budgets'
+                      : 'reminders'
+                )
+              }
+              className="hidden text-xs font-medium text-blue-600 hover:underline sm:inline"
             >
-              Kelola
+              {panelTab === 'category' ? 'Analitik' : 'Kelola'}
             </button>
           </div>
+        </div>
+
+        {panelTab === 'category' ? (
+          categoryBreakdown.length === 0 ? (
+            <div className="py-8 text-center text-xs text-zinc-400">
+              Belum ada pengeluaran tercatat di periode ini.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {categoryBreakdown.slice(0, 5).map((slice) => (
+                <button
+                  key={slice.categoryId}
+                  type="button"
+                  onClick={() => setActiveTab('analytics')}
+                  className="group block w-full text-left"
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: slice.color }}
+                      />
+                      <span className="truncate font-medium text-zinc-800 group-hover:text-blue-600">
+                        {slice.name}
+                      </span>
+                      <span className="shrink-0 text-[10px] font-medium text-zinc-400 tabular-nums">
+                        {slice.percent}%
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-semibold text-zinc-950 tabular-nums">
+                      {formatIDR(slice.amount)}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.max(4, slice.percent)}%`,
+                        backgroundColor: slice.color,
+                      }}
+                    />
+                  </div>
+                </button>
+              ))}
+              {categoryBreakdown.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('analytics')}
+                  className="pt-0.5 text-[11px] font-medium text-blue-600 hover:underline"
+                >
+                  +{categoryBreakdown.length - 5} kategori lainnya di Analitik →
+                </button>
+              )}
+            </div>
+          )
+        ) : panelTab === 'budget' ? (
+          budgetStatuses.length === 0 ? (
+            <div className="space-y-2 py-7 text-center">
+              <p className="text-xs text-zinc-400">Belum ada budget diatur untuk periode ini.</p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('budgets')}
+                className="inline-flex h-7 items-center rounded-md border border-blue-200 bg-blue-50 px-3 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+              >
+                Atur Budget
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {budgetStatuses.slice(0, 5).map((b) => {
+                const barCls =
+                  b.status === 'exceeded'
+                    ? 'bg-rose-600'
+                    : b.status === 'warning'
+                      ? 'bg-amber-500'
+                      : 'bg-blue-600';
+                const pctCls =
+                  b.status === 'exceeded'
+                    ? 'text-rose-600'
+                    : b.status === 'warning'
+                      ? 'text-amber-600'
+                      : 'text-zinc-500';
+                return (
+                  <button
+                    key={b.budget.id}
+                    type="button"
+                    onClick={() => setActiveTab('budgets')}
+                    className="group block w-full text-left"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-medium text-zinc-800 group-hover:text-blue-600">
+                          {b.categoryName}
+                          {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
+                        </span>
+                        <span className={`shrink-0 text-[10px] font-semibold tabular-nums ${pctCls}`}>
+                          {b.percent}%
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
+                        <strong className="font-semibold text-zinc-900">{formatCompactIDR(b.spent)}</strong>
+                        {' / '}
+                        {formatCompactIDR(b.budget.limit)}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100">
+                      <div
+                        className={`h-full rounded-full transition-all ${barCls}`}
+                        style={{ width: `${Math.min(100, Math.max(4, b.percent))}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+              {budgetStatuses.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('budgets')}
+                  className="pt-0.5 text-[11px] font-medium text-blue-600 hover:underline"
+                >
+                  +{budgetStatuses.length - 5} budget lainnya →
+                </button>
+              )}
+            </div>
+          )
+        ) : dueReminders.length > 0 ? (
           <div className="divide-y divide-zinc-100">
-            {dueReminders.slice(0, 3).map(({ reminder, status, daysUntilDue }) => (
-              <div key={reminder.id} className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs">
+            {dueReminders.slice(0, 4).map(({ reminder, status, daysUntilDue }) => (
+              <div
+                key={reminder.id}
+                className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
+              >
                 <div className="min-w-0">
                   <p className="truncate font-medium text-zinc-900">{reminder.title}</p>
                   <p className="text-[11px] text-zinc-500">
@@ -392,166 +577,38 @@ export function DashboardView() {
               </div>
             ))}
           </div>
-        </section>
-      )}
-
-      {/* Multi-Dompet Grid (2 cols on mobile, strip on desktop) */}
-      <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-sm font-semibold tracking-tight text-zinc-900">Dompet & Liabilitas</h3>
-          <button
-            type="button"
-            onClick={() => setActiveTab('wallets')}
-            className="text-xs font-medium text-blue-600 hover:underline"
-          >
-            Semua
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2.5 sm:overflow-x-auto sm:pb-1">
-          {wallets
-            .filter((w) => !w.archived)
-            .slice(0, isMobileLayout ? 4 : 12)
-            .map((w) => {
-              const hiddenAsset = w.kind === 'asset' && w.includeInNetWorth === false;
-              return (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => setActiveTab('wallets')}
-                className={`flex min-w-0 flex-col justify-between rounded-xl border bg-white p-2.5 text-left shadow-2xs transition hover:border-blue-300 sm:min-w-[164px] sm:shrink-0 sm:p-3 ${
-                  hiddenAsset ? 'border-dashed border-zinc-300 opacity-80' : 'border-zinc-200'
-                }`}
+        ) : enabledReminders.length > 0 ? (
+          <div className="divide-y divide-zinc-100">
+            {enabledReminders.slice(0, 4).map((reminder) => (
+              <div
+                key={reminder.id}
+                className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'xs' : 'sm'} />
-                  <span
-                    className={`rounded-md border px-1.5 py-0.5 text-[9px] font-medium sm:text-[10px] ${
-                      w.kind === 'liability'
-                        ? 'border-rose-200 bg-rose-50/70 text-rose-700'
-                        : hiddenAsset
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-500'
-                          : 'border-zinc-200 bg-zinc-50 text-zinc-600'
-                    }`}
-                  >
-                    {w.kind === 'liability' ? 'Utang' : hiddenAsset ? 'Sembunyi' : 'Aset'}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <p className="truncate text-[11px] text-zinc-500 sm:text-xs">{w.name}</p>
-                  <p
-                    className={`mt-0.5 truncate text-[13px] font-semibold tabular-nums sm:text-sm ${
-                      w.kind === 'liability' || w.balance < 0 ? 'text-rose-600' : 'text-zinc-950'
-                    }`}
-                  >
-                    {w.kind === 'liability' ? '-' : ''}
-                    {formatIDR(w.balance)}
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-zinc-900">{reminder.title}</p>
+                  <p className="text-[11px] text-zinc-500">
+                    {reminder.dayOfMonth ? `Setiap tgl ${reminder.dayOfMonth}` : `Harian · ${reminder.time}`}
+                    {reminder.amount ? ` · ${formatIDR(reminder.amount)}` : ''}
                   </p>
                 </div>
-              </button>
-              );
-            })}
-        </div>
-      </section>
-
-      {/* Cashflow Chart */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-4">
-        <div className="mb-2 flex items-center justify-between sm:mb-3">
-          <div className="flex items-center gap-1.5">
-            <h3 className="text-sm font-semibold tracking-tight text-zinc-900">Arus Kas 6 Bulan</h3>
-            <InfoTooltip align="left" text="Perbandingan tren pemasukan dan pengeluaran selama 6 bulan terakhir." />
+                <span className="shrink-0 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium text-zinc-500">
+                  Terjadwal
+                </span>
+              </div>
+            ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('analytics')}
-            className="text-xs font-medium text-blue-600 hover:underline"
-          >
-            Analitik
-          </button>
-        </div>
-        <div className="h-40 w-full sm:h-48">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={cashflowSeries} margin={{ top: 20, right: 12, left: 12, bottom: 0 }}>
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-              <Tooltip
-                content={({ active, payload, label }) => {
-                  if (!active || !payload?.length) return null;
-                  const inc = Number(payload.find((p) => p.dataKey === 'income')?.value ?? 0);
-                  const exp = Number(payload.find((p) => p.dataKey === 'expense')?.value ?? 0);
-                  const savPct = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : null;
-                  return (
-                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
-                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
-                      <p className="flex justify-between gap-3 tabular-nums">
-                        <span className="text-blue-600">Pemasukan</span>
-                        <span className="font-semibold text-zinc-900">{formatIDR(inc)}</span>
-                      </p>
-                      <p className="flex justify-between gap-3 tabular-nums">
-                        <span className="text-rose-600">Pengeluaran</span>
-                        <span className="font-semibold text-zinc-900">
-                          {formatIDR(exp)}
-                          {inc > 0 && (
-                            <span className="ml-1 font-normal text-zinc-500">
-                              ({Math.round((exp / inc) * 100)}%)
-                            </span>
-                          )}
-                        </span>
-                      </p>
-                      {savPct !== null && (
-                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] text-blue-600 tabular-nums">
-                          Tabungan: <strong>{savPct}%</strong>
-                        </p>
-                      )}
-                    </div>
-                  );
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="income"
-                name="Pemasukan"
-                stroke="#2563eb"
-                strokeWidth={2}
-                dot={{ r: 2.5, fill: '#2563eb' }}
-                fill="#2563eb"
-                fillOpacity={0.08}
-              >
-                <LabelList
-                  dataKey="income"
-                  position="top"
-                  offset={6}
-                  formatter={(v: unknown) => {
-                    const n = Number(v);
-                    if (!n) return '';
-                    return formatCompactIDR(n).replace('Rp ', '');
-                  }}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
-                />
-              </Area>
-              <Area
-                type="monotone"
-                dataKey="expense"
-                name="Pengeluaran"
-                stroke="#f43f5e"
-                strokeWidth={2}
-                dot={{ r: 2.5, fill: '#f43f5e' }}
-                fill="#f43f5e"
-                fillOpacity={0.07}
-              >
-                <LabelList
-                  dataKey="expense"
-                  position="bottom"
-                  offset={6}
-                  formatter={(v: unknown) => {
-                    const n = Number(v);
-                    if (!n) return '';
-                    return formatCompactIDR(n).replace('Rp ', '');
-                  }}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#e11d48' }}
-                />
-              </Area>
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+        ) : (
+          <div className="space-y-2 py-7 text-center">
+            <p className="text-xs text-zinc-400">Belum ada pengingat aktif.</p>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reminders')}
+              className="inline-flex h-7 items-center rounded-md border border-blue-200 bg-blue-50 px-3 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+            >
+              Atur Pengingat
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Recent Transactions */}

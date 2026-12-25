@@ -148,167 +148,7 @@ export function AnalyticsView() {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
-        <div className="mb-3 flex items-center gap-1.5">
-          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">Arus Kas Bulanan (6 Bulan)</h2>
-          <InfoTooltip
-            align="left"
-            text={`Perbandingan pemasukan vs pengeluaran selama 6 bulan hingga ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}.`}
-          />
-        </div>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={cashflow} margin={{ top: 22, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-              <YAxis
-                tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
-                tick={{ fontSize: 10, fill: '#71717a' }}
-                axisLine={false}
-                tickLine={false}
-                width={52}
-              />
-              <Tooltip
-                content={({ active, payload, label }) => {
-                  if (!active || !payload?.length) return null;
-                  const row = payload[0]?.payload as (typeof cashflow)[number] | undefined;
-                  return (
-                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
-                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
-                      {payload.map((entry) => {
-                        const val = Number(entry.value) || 0;
-                        const pct =
-                          entry.dataKey === 'expense' && row && row.income > 0
-                            ? ` (${Math.round((val / row.income) * 100)}%)`
-                            : '';
-                        return (
-                          <p key={String(entry.dataKey)} className="flex items-center justify-between gap-3 tabular-nums">
-                            <span style={{ color: String(entry.color) }}>{entry.name}</span>
-                            <span className="font-semibold text-zinc-900">
-                              {formatIDR(val)}
-                              <span className="font-normal text-zinc-500">{pct}</span>
-                            </span>
-                          </p>
-                        );
-                      })}
-                      {row?.savingsPct !== null && row?.savingsPct !== undefined && (
-                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] text-blue-600 tabular-nums">
-                          Rasio tabungan: <strong>{row.savingsPct}%</strong>
-                        </p>
-                      )}
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="income" name="Pemasukan" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={24}>
-                <LabelList
-                  dataKey="income"
-                  position="top"
-                  formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
-                />
-              </Bar>
-              <Bar dataKey="expense" name="Pengeluaran" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={24}>
-                <LabelList
-                  dataKey="expense"
-                  position="top"
-                  formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#e11d48' }}
-                />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
-        <div className="mb-3 flex items-center gap-1.5">
-          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">Tren Net Worth</h2>
-          <InfoTooltip
-            align="left"
-            text="Grafik perkembangan Net Worth, Total Aset, dan Total Liabilitas selama 6 bulan terakhir."
-          />
-        </div>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={netWorthHistory} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-              <YAxis
-                tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
-                tick={{ fontSize: 10, fill: '#71717a' }}
-                axisLine={false}
-                tickLine={false}
-                width={52}
-              />
-              <Tooltip
-                content={({ active, payload, label }) => {
-                  if (!active || !payload?.length) return null;
-                  const row = payload[0]?.payload as (typeof netWorthHistory)[number] | undefined;
-                  return (
-                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
-                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
-                      {payload.map((entry) => (
-                        <p key={String(entry.dataKey)} className="flex items-center justify-between gap-3 tabular-nums">
-                          <span style={{ color: String(entry.color) }}>{entry.name}</span>
-                          <span className="font-semibold text-zinc-900">{formatIDR(Number(entry.value) || 0)}</span>
-                        </p>
-                      ))}
-                      {row?.momPct !== null && row?.momPct !== undefined && (
-                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] tabular-nums">
-                          Perubahan MoM:{' '}
-                          <strong className={row.momPct >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
-                            {row.momPct > 0 ? '+' : ''}
-                            {row.momPct}%
-                          </strong>
-                        </p>
-                      )}
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Area
-                type="monotone"
-                dataKey="netWorth"
-                name="Net Worth"
-                stroke="#2563eb"
-                strokeWidth={2}
-                dot={{ r: 3, fill: '#2563eb' }}
-                fill="#2563eb"
-                fillOpacity={0.08}
-              >
-                <LabelList
-                  dataKey="netWorth"
-                  position="top"
-                  offset={8}
-                  formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
-                />
-              </Area>
-              <Area
-                type="monotone"
-                dataKey="assets"
-                name="Total Aset"
-                stroke="#10b981"
-                strokeWidth={1.6}
-                dot={{ r: 2, fill: '#10b981' }}
-                fill="none"
-              />
-              <Area
-                type="monotone"
-                dataKey="liabilities"
-                name="Total Liabilitas"
-                stroke="#e11d48"
-                strokeWidth={1.6}
-                dot={{ r: 2, fill: '#e11d48' }}
-                fill="none"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
+      <CalendarHeatmapCard />
 
       <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -564,7 +404,167 @@ export function AnalyticsView() {
         )}
       </section>
 
-      <CalendarHeatmapCard />
+      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+        <div className="mb-3 flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">Arus Kas Bulanan (6 Bulan)</h2>
+          <InfoTooltip
+            align="left"
+            text={`Perbandingan pemasukan vs pengeluaran selama 6 bulan hingga ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}.`}
+          />
+        </div>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={cashflow} margin={{ top: 22, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+              <YAxis
+                tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
+                tick={{ fontSize: 10, fill: '#71717a' }}
+                axisLine={false}
+                tickLine={false}
+                width={52}
+              />
+              <Tooltip
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  const row = payload[0]?.payload as (typeof cashflow)[number] | undefined;
+                  return (
+                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
+                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
+                      {payload.map((entry) => {
+                        const val = Number(entry.value) || 0;
+                        const pct =
+                          entry.dataKey === 'expense' && row && row.income > 0
+                            ? ` (${Math.round((val / row.income) * 100)}%)`
+                            : '';
+                        return (
+                          <p key={String(entry.dataKey)} className="flex items-center justify-between gap-3 tabular-nums">
+                            <span style={{ color: String(entry.color) }}>{entry.name}</span>
+                            <span className="font-semibold text-zinc-900">
+                              {formatIDR(val)}
+                              <span className="font-normal text-zinc-500">{pct}</span>
+                            </span>
+                          </p>
+                        );
+                      })}
+                      {row?.savingsPct !== null && row?.savingsPct !== undefined && (
+                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] text-blue-600 tabular-nums">
+                          Rasio tabungan: <strong>{row.savingsPct}%</strong>
+                        </p>
+                      )}
+                    </div>
+                  );
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: '12px' }} />
+              <Bar dataKey="income" name="Pemasukan" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={24}>
+                <LabelList
+                  dataKey="income"
+                  position="top"
+                  formatter={(v: unknown) => shortChartVal(Number(v))}
+                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
+                />
+              </Bar>
+              <Bar dataKey="expense" name="Pengeluaran" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={24}>
+                <LabelList
+                  dataKey="expense"
+                  position="top"
+                  formatter={(v: unknown) => shortChartVal(Number(v))}
+                  style={{ fontSize: 9, fontWeight: 600, fill: '#e11d48' }}
+                />
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+        <div className="mb-3 flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">Tren Net Worth</h2>
+          <InfoTooltip
+            align="left"
+            text="Grafik perkembangan Net Worth, Total Aset, dan Total Liabilitas selama 6 bulan terakhir."
+          />
+        </div>
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={netWorthHistory} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+              <YAxis
+                tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
+                tick={{ fontSize: 10, fill: '#71717a' }}
+                axisLine={false}
+                tickLine={false}
+                width={52}
+              />
+              <Tooltip
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  const row = payload[0]?.payload as (typeof netWorthHistory)[number] | undefined;
+                  return (
+                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
+                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
+                      {payload.map((entry) => (
+                        <p key={String(entry.dataKey)} className="flex items-center justify-between gap-3 tabular-nums">
+                          <span style={{ color: String(entry.color) }}>{entry.name}</span>
+                          <span className="font-semibold text-zinc-900">{formatIDR(Number(entry.value) || 0)}</span>
+                        </p>
+                      ))}
+                      {row?.momPct !== null && row?.momPct !== undefined && (
+                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] tabular-nums">
+                          Perubahan MoM:{' '}
+                          <strong className={row.momPct >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                            {row.momPct > 0 ? '+' : ''}
+                            {row.momPct}%
+                          </strong>
+                        </p>
+                      )}
+                    </div>
+                  );
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: '12px' }} />
+              <Area
+                type="monotone"
+                dataKey="netWorth"
+                name="Net Worth"
+                stroke="#2563eb"
+                strokeWidth={2}
+                dot={{ r: 3, fill: '#2563eb' }}
+                fill="#2563eb"
+                fillOpacity={0.08}
+              >
+                <LabelList
+                  dataKey="netWorth"
+                  position="top"
+                  offset={8}
+                  formatter={(v: unknown) => shortChartVal(Number(v))}
+                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
+                />
+              </Area>
+              <Area
+                type="monotone"
+                dataKey="assets"
+                name="Total Aset"
+                stroke="#10b981"
+                strokeWidth={1.6}
+                dot={{ r: 2, fill: '#10b981' }}
+                fill="none"
+              />
+              <Area
+                type="monotone"
+                dataKey="liabilities"
+                name="Total Liabilitas"
+                stroke="#e11d48"
+                strokeWidth={1.6}
+                dot={{ r: 2, fill: '#e11d48' }}
+                fill="none"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
     </div>
   );
 }
