@@ -21,6 +21,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CurrencyInput } from '../components/CurrencyInput';
@@ -175,6 +176,20 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadedId, setDownloadedId] = useState<string | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
+  const [shareModal, setShareModal] = useState<{
+    objectUrl: string;
+    blob: Blob;
+    file: File;
+    filename: string;
+    clipboardCopied: boolean;
+  } | null>(null);
+
+  const closeShareModal = useCallback(() => {
+    setShareModal((prev) => {
+      if (prev) URL.revokeObjectURL(prev.objectUrl);
+      return null;
+    });
+  }, []);
   const [toast, setToast] = useState<{ id: number; text: string; tone: 'ok' | 'info' | 'err' } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -538,6 +553,8 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         void saveCurrentToHistory(true);
       }
 
+      const isMobileUa =
+        typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
       const nav = navigator as Navigator & {
         canShare?: (data?: ShareData) => boolean;
       };
@@ -546,7 +563,8 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         title: shareTitle,
       };
 
-      if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare(shareData))) {
+      // Mobile (iPhone / Android): directly open native Share Sheet -> WhatsApp / Save Image
+      if (isMobileUa && typeof nav.share === 'function' && (!nav.canShare || nav.canShare(shareData))) {
         await nav.share(shareData);
         if (saveHistory) {
           setScanStatus(`Struk dibagikan (${filename}) & disimpan ke Riwayat.`);
@@ -555,33 +573,34 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         return;
       }
 
-      // Desktop fallback: copy PNG image directly to clipboard so user can Paste (Ctrl+V) into WhatsApp Web
+      // Desktop (Windows / macOS):
+      // 1) Try Async Clipboard API (works directly for WhatsApp Web / Telegram Desktop)
+      let clipboardCopied = false;
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
         try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          if (saveHistory) {
-            setScanStatus('Gambar struk disalin ke clipboard & disimpan ke Riwayat. Paste ke WhatsApp Web!');
-          }
-          showToast('Gambar disalin — langsung Paste (Ctrl+V) ke WhatsApp!', 'ok');
-          return;
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': Promise.resolve(blob) })]);
+          clipboardCopied = true;
         } catch {
-          // Fall through to PNG download
+          clipboardCopied = false;
         }
       }
 
-      // Final fallback: trigger PNG download
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      // 2) Always show crisp Desktop Share Modal so Windows WhatsApp Desktop users can
+      //    Right-Click -> Copy Image (native CF_BITMAP) OR Drag & Drop directly into WhatsApp Desktop!
+      const objectUrl = URL.createObjectURL(blob);
+      setShareModal((prev) => {
+        if (prev) URL.revokeObjectURL(prev.objectUrl);
+        return { objectUrl, blob, file, filename, clipboardCopied };
+      });
       if (saveHistory) {
-        setScanStatus(`PNG diunduh (${filename}) & disimpan ke Riwayat. Kirim lewat WhatsApp.`);
+        setScanStatus(`Struk siap dibagikan (${filename}) & disimpan ke Riwayat.`);
       }
-      showToast('Browser tidak mendukung share langsung — PNG diunduh untuk kirim ke WA', 'info');
+      showToast(
+        clipboardCopied
+          ? 'Disalin (WA Web). Untuk WA Desktop: Klik Kanan → Salin Gambar atau Drag ke WA.'
+          : 'Klik Kanan gambar → Salin Gambar atau Drag langsung ke WhatsApp Desktop.',
+        'ok'
+      );
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         return;
@@ -2347,6 +2366,86 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
           </div>
         )}
       </main>
+
+      {shareModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4 backdrop-blur-[2px]"
+          onClick={closeShareModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] w-full max-w-sm flex-col rounded-xl border border-zinc-200 bg-white p-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Share2 size={14} className="shrink-0 text-blue-600" />
+                <h3 className="truncate text-xs font-semibold text-zinc-950">
+                  Kirim Gambar Struk ke WhatsApp
+                </h3>
+                <InfoTooltip
+                  align="left"
+                  text="WhatsApp Desktop Windows tidak selalu membaca Web Clipboard API. Klik Kanan gambar lalu pilih 'Salin Gambar / Copy Image', atau tarik (drag) gambar langsung ke chat WhatsApp Desktop."
+                />
+              </div>
+              <button
+                type="button"
+                onClick={closeShareModal}
+                className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                aria-label="Tutup"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="mt-3 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-100/70 p-3 flex justify-center">
+              <img
+                src={shareModal.objectUrl}
+                alt={shareModal.filename}
+                draggable
+                className="max-w-full rounded border border-zinc-200 bg-white shadow-xs"
+              />
+            </div>
+
+            <p className="mt-2.5 rounded-md border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-blue-800">
+              <strong>WA Desktop:</strong> Klik Kanan gambar → <strong>Salin Gambar</strong> lalu{' '}
+              <code>Ctrl+V</code> di WA, atau <strong>Drag</strong> gambar ke jendela WA.
+            </p>
+
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const a = document.createElement('a');
+                  a.href = shareModal.objectUrl;
+                  a.download = shareModal.filename;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  showToast(`PNG diunduh: ${shareModal.filename}`, 'ok');
+                }}
+                className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                <Download size={13} /> Unduh PNG
+              </button>
+              {typeof navigator !== 'undefined' &&
+                typeof navigator.share === 'function' &&
+                (!navigator.canShare || navigator.canShare({ files: [shareModal.file] })) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator
+                        .share({ files: [shareModal.file], title: shareModal.filename.replace(/\.png$/i, '') })
+                        .catch(() => undefined);
+                    }}
+                    className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50"
+                  >
+                    <Share2 size={13} /> Share OS
+                  </button>
+                )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div
