@@ -281,6 +281,24 @@ create policy "receivables_update_own" on public.receivables for update to authe
 create policy "receivables_delete_own" on public.receivables for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- =============================================================================
+-- Cross-Device User Settings (Cutoff Day, Rekap Usaha Mapping, Thermal Shop Profile)
+-- =============================================================================
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  month_cutoff_day smallint not null default 1 check (month_cutoff_day between 1 and 28),
+  business_settings jsonb not null default '{}'::jsonb,
+  thermal_profile jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_settings enable row level security;
+
+create policy "user_settings_select_own" on public.user_settings for select to authenticated using ((select auth.uid()) = user_id);
+create policy "user_settings_insert_own" on public.user_settings for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "user_settings_update_own" on public.user_settings for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "user_settings_delete_own" on public.user_settings for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- =============================================================================
 -- Supabase Realtime Setup (idempotent)
 -- Enables live INSERT / UPDATE / DELETE streaming across devices, Bot Telegram,
 -- and iOS Shortcuts / Widget.
@@ -290,12 +308,13 @@ alter table public.categories replica identity full;
 alter table public.transactions replica identity full;
 alter table public.budgets replica identity full;
 alter table public.reminders replica identity full;
+alter table public.user_settings replica identity full;
 
 do $$
 declare
   tbl text;
 begin
-  foreach tbl in array array['wallets', 'categories', 'transactions', 'budgets', 'reminders'] loop
+  foreach tbl in array array['wallets', 'categories', 'transactions', 'budgets', 'reminders', 'user_settings'] loop
     if not exists (
       select 1
       from pg_publication_tables

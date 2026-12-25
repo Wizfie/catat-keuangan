@@ -34,6 +34,12 @@ import {
   upsertThermalHistoryToCloud,
 } from '../services/thermalCloudSync';
 import {
+  USER_SETTINGS_UPDATED_EVENT,
+  pullUserSettingsFromCloud,
+  upsertUserSettingsToCloud,
+  type CloudUserSettings,
+} from '../services/userSettingsSync';
+import {
   connectBluetoothPrinter,
   createFilteredImagePngFile,
   createThermalPngFile,
@@ -231,9 +237,45 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     }
   }, [theme, embedded]);
 
+  const profileReadyRef = useRef(false);
+  const skipNextProfileCloudSyncRef = useRef(false);
+
   useEffect(() => {
     saveShopProfile(profile);
+    if (!profileReadyRef.current) {
+      profileReadyRef.current = true;
+      return;
+    }
+    if (skipNextProfileCloudSyncRef.current) {
+      skipNextProfileCloudSyncRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void upsertUserSettingsToCloud({ thermalProfile: profile });
+    }, 600);
+    return () => window.clearTimeout(timer);
   }, [profile]);
+
+  useEffect(() => {
+    const onRemoteSettings = (ev: Event) => {
+      const detail = (ev as CustomEvent<CloudUserSettings>).detail;
+      if (detail?.thermalProfile) {
+        skipNextProfileCloudSyncRef.current = true;
+        setProfile(detail.thermalProfile);
+      }
+    };
+    window.addEventListener(USER_SETTINGS_UPDATED_EVENT, onRemoteSettings);
+    // Standalone thermal.html doesn't mount useSupabaseRealtime -> pull once on mount
+    if (!embedded) {
+      void pullUserSettingsFromCloud().then((res) => {
+        if (res.ok && res.exists && res.data?.thermalProfile) {
+          skipNextProfileCloudSyncRef.current = true;
+          setProfile(res.data.thermalProfile);
+        }
+      });
+    }
+    return () => window.removeEventListener(USER_SETTINGS_UPDATED_EVENT, onRemoteSettings);
+  }, [embedded]);
 
   useEffect(() => {
     saveThermalGeminiKey(geminiKey);

@@ -128,11 +128,16 @@ Deno.serve(async (req) => {
           ? wallet.kind === 'liability'
             ? Number(wallet.balance) + amount
             : Number(wallet.balance) - amount
-          : Number(wallet.balance) + amount;
+          : wallet.kind === 'liability'
+            ? Number(wallet.balance) - amount
+            : Number(wallet.balance) + amount;
+
+      const finalBalance =
+        wallet.kind === 'liability' ? Math.max(0, Math.round(nextBalance)) : Math.round(nextBalance);
 
       const { error: updErr } = await supabase
         .from('wallets')
-        .update({ balance: Math.max(0, nextBalance) })
+        .update({ balance: finalBalance, updated_at: new Date().toISOString() })
         .eq('id', wallet.id)
         .eq('user_id', WIDGET_USER_ID);
       if (updErr) throw new Error(updErr.message);

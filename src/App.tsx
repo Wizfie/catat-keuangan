@@ -372,7 +372,7 @@ export default function App() {
             )}
 
             {/* Right Controls */}
-            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {hasSupabaseConfig && (
                 <button
                   type="button"
@@ -389,7 +389,11 @@ export default function App() {
                               ? 'Sinkronisasi bermasalah'
                               : 'Status sinkronisasi cloud')
                   }
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
+                  className={`${
+                    !authEmail || pendingSyncConflict || realtimeStatus === 'error'
+                      ? 'inline-flex'
+                      : 'hidden sm:inline-flex'
+                  } h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
                     !authEmail || pendingSyncConflict
                       ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
                       : realtimeStatus === 'live'
@@ -414,13 +418,13 @@ export default function App() {
                   />
                   <span>
                     {!authEmail
-                      ? 'Belum Login'
+                      ? 'Login'
                       : pendingSyncConflict
-                        ? 'Pilih Sync'
+                        ? 'Sync'
                         : realtimeStatus === 'live'
                           ? 'Live'
                           : realtimeStatus === 'error'
-                            ? 'Sync Err'
+                            ? 'Err'
                             : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
                               ? 'Sync...'
                               : 'Lokal'}
@@ -428,11 +432,11 @@ export default function App() {
                 </button>
               )}
 
-              {/* Dark / Light Mode Toggle */}
+              {/* Dark / Light Mode Toggle (desktop/tablet header; mobile lives in menu drawer) */}
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950"
+                className="hidden h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950 sm:flex"
                 aria-label={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
                 title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
               >
@@ -828,16 +832,68 @@ export default function App() {
               className="w-full max-w-lg rounded-t-2xl border-t border-zinc-200 bg-white p-4 pb-6 shadow-xl"
             >
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-200" />
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-950">Menu DompetKu</h2>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                  aria-label="Tutup menu"
-                >
-                  <X size={16} />
-                </button>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-zinc-950">Menu DompetKu</h2>
+                  {hasSupabaseConfig && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('telegram');
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium ${
+                        !authEmail || pendingSyncConflict
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : realtimeStatus === 'live'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : realtimeStatus === 'error'
+                              ? 'border-rose-200 bg-rose-50 text-rose-700'
+                              : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          !authEmail || pendingSyncConflict
+                            ? 'bg-amber-500'
+                            : realtimeStatus === 'live'
+                              ? 'bg-emerald-500'
+                              : realtimeStatus === 'error'
+                                ? 'bg-rose-500'
+                                : 'bg-blue-500'
+                        }`}
+                      />
+                      {!authEmail
+                        ? 'Belum Login'
+                        : pendingSyncConflict
+                          ? 'Pilih Sync'
+                          : realtimeStatus === 'live'
+                            ? 'Live'
+                            : realtimeStatus === 'error'
+                              ? 'Sync Err'
+                              : 'Sync'}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                    aria-label={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
+                  >
+                    {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+                    <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                    aria-label="Tutup menu"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {NAV_ITEMS.map((item) => {

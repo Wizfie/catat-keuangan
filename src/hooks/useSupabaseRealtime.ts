@@ -5,13 +5,21 @@ import {
   getOfflineQueueCount,
   hasPendingOfflineOps,
 } from '../services/offlineSyncQueue';
+import { loadReceivables, syncReceivablesWithCloud } from '../services/receivablesSync';
+import { syncBusinessClosingsWithCloud } from '../services/businessReviewSync';
 import {
   getSupabaseClient,
   pullStateFromSupabase,
   pushStateToSupabase,
   subscribeToRealtimeChanges,
 } from '../services/supabaseSync';
+import {
+  subscribeUserSettingsRealtime,
+  syncUserSettingsOnConnect,
+} from '../services/userSettingsSync';
+import { loadWalletBalanceLogs, syncWalletBalanceLogsWithCloud } from '../services/walletBalanceLogSync';
 import { useFinanceStore } from '../store/useFinanceStore';
+import { loadBusinessClosings } from '../utils/businessReview';
 import { decideInitialSyncStrategy } from '../utils/syncReconcile';
 
 /**
@@ -31,6 +39,7 @@ export function useSupabaseRealtime() {
   const replaceAllData = useFinanceStore((s) => s.replaceAllData);
   const applyRemoteUpsert = useFinanceStore((s) => s.applyRemoteUpsert);
   const applyRemoteDelete = useFinanceStore((s) => s.applyRemoteDelete);
+  const applyRemoteMonthCutoffDay = useFinanceStore((s) => s.applyRemoteMonthCutoffDay);
 
   useEffect(() => {
     const config = useFinanceStore.getState().integration;
@@ -46,12 +55,17 @@ export function useSupabaseRealtime() {
 
     let cancelled = false;
     let unsubscribeRealtime: (() => void) | null = null;
+    let unsubscribeSettings: (() => void) | null = null;
     let currentUserId = '';
 
     const teardownRealtime = () => {
       if (unsubscribeRealtime) {
         unsubscribeRealtime();
         unsubscribeRealtime = null;
+      }
+      if (unsubscribeSettings) {
+        unsubscribeSettings();
+        unsubscribeSettings = null;
       }
     };
 
@@ -78,6 +92,7 @@ export function useSupabaseRealtime() {
           },
         }
       );
+      unsubscribeSettings = subscribeUserSettingsRealtime(userId, applyRemoteMonthCutoffDay);
     };
 
     const connectForUser = async (userId: string, email: string | null) => {
@@ -176,6 +191,18 @@ export function useSupabaseRealtime() {
       }
 
       startRealtimeSubscription(userId);
+      // Background-sync all secondary cross-platform datasets so Web, iPhone, and Telegram stay 100% consistent
+      void syncUserSettingsOnConnect(
+        useFinanceStore.getState().monthCutoffDay,
+        applyRemoteMonthCutoffDay
+      );
+      void syncReceivablesWithCloud(loadReceivables()).then((res) => {
+        if (res.ok && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('dompetku:receivables-synced'));
+        }
+      });
+      void syncBusinessClosingsWithCloud(loadBusinessClosings());
+      void syncWalletBalanceLogsWithCloud(loadWalletBalanceLogs());
     };
 
     const handleOnline = () => {
@@ -246,5 +273,6 @@ export function useSupabaseRealtime() {
     replaceAllData,
     applyRemoteUpsert,
     applyRemoteDelete,
+    applyRemoteMonthCutoffDay,
   ]);
 }

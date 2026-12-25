@@ -38,6 +38,11 @@ import {
   syncBusinessClosingsWithCloud,
   upsertBusinessClosingToCloud,
 } from '../services/businessReviewSync';
+import {
+  USER_SETTINGS_UPDATED_EVENT,
+  upsertUserSettingsToCloud,
+  type CloudUserSettings,
+} from '../services/userSettingsSync';
 import { recordWalletBalanceLog } from '../services/walletBalanceLogSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import {
@@ -237,15 +242,27 @@ export function BusinessReviewView() {
     saveBusinessReviewSettings(next);
   }, [assetWallets, settings]);
 
-  // Persist draft & settings locally
+  // Persist draft & settings locally + listen for remote settings sync
   useEffect(() => {
     saveBusinessDraft(draft);
   }, [draft]);
+
+  useEffect(() => {
+    const onRemoteSettings = (ev: Event) => {
+      const detail = (ev as CustomEvent<CloudUserSettings>).detail;
+      if (detail?.businessSettings) {
+        setSettings(detail.businessSettings);
+      }
+    };
+    window.addEventListener(USER_SETTINGS_UPDATED_EVENT, onRemoteSettings);
+    return () => window.removeEventListener(USER_SETTINGS_UPDATED_EVENT, onRemoteSettings);
+  }, []);
 
   const updateSettings = (patch: Partial<BusinessReviewSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       saveBusinessReviewSettings(next);
+      void upsertUserSettingsToCloud({ businessSettings: next });
       return next;
     });
   };

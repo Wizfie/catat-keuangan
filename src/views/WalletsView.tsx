@@ -80,6 +80,14 @@ export function WalletsView({
     setSection(initialSection);
   }, [initialSection]);
 
+  useEffect(() => {
+    const refreshRcvCount = () => {
+      setOpenReceivablesCount(computeReceivablesSummary(loadReceivables()).openCount);
+    };
+    window.addEventListener('dompetku:receivables-synced', refreshRcvCount);
+    return () => window.removeEventListener('dompetku:receivables-synced', refreshRcvCount);
+  }, []);
+
   const nw = useMemo(() => computeNetWorth(wallets), [wallets]);
   const alertBudgetCount = useMemo(
     () =>

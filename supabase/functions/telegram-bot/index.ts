@@ -656,11 +656,44 @@ async function extractScreenshotSmart(base64: string, mimeType: string, category
   return await extractWithOcrSpace(base64, mimeType, caption, defaultDate, defaultTime);
 }
 
-async function computeBudgetAlertsText(userId: string, monthKey: string, budgets: BudgetRow[], categories: CategoryRow[], categoryId?: string | null, subCategoryId?: string | null) {
+function clampCutoffDay(day: number | null | undefined): number {
+  const n = Math.round(Number(day) || 1);
+  return Math.min(28, Math.max(1, n));
+}
+
+function getPeriodMonthKeyForDate(isoDate: string, cutoffDay: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate.slice(0, 7);
+  const c = clampCutoffDay(cutoffDay);
+  if (c <= 1 || d < c) return `${y}-${String(m).padStart(2, '0')}`;
+  const next = new Date(Date.UTC(y, m, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function getPeriodRangeForMonth(monthKey: string, cutoffDay: number): { start: string; end: string } {
+  const [y, m] = monthKey.split('-').map(Number);
+  const c = clampCutoffDay(cutoffDay);
+  if (!y || !m || c <= 1) {
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return {
+      start: `${y}-${String(m).padStart(2, '0')}-01`,
+      end: `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+    };
+  }
+  const prev = new Date(Date.UTC(y, m - 2, c));
+  const end = new Date(Date.UTC(y, m - 1, c - 1));
+  return {
+    start: prev.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10),
+  };
+}
+
+async function computeBudgetAlertsText(userId: string, monthKey: string, budgets: BudgetRow[], categories: CategoryRow[], categoryId?: string | null, subCategoryId?: string | null, cutoffDay = 1) {
   if (!budgets.length) return '';
   const relevant = budgets.filter((b) => (b.month_key === 'monthly' || b.month_key === monthKey) && (b.category_id === 'ALL' || (categoryId && b.category_id === categoryId && (!b.sub_category_id || b.sub_category_id === subCategoryId))));
   if (!relevant.length) return '';
-  const { data: monthTxs } = await supabase.from('transactions').select('amount, category_id, sub_category_id').eq('user_id', userId).eq('type', 'expense').like('tx_date', `${monthKey}%`);
+  const range = getPeriodRangeForMonth(monthKey, cutoffDay);
+  const { data: monthTxs } = await supabase.from('transactions').select('amount, category_id, sub_category_id').eq('user_id', userId).eq('type', 'expense').gte('tx_date', range.start).lte('tx_date', range.end);
   const lines: string[] = [];
   for (const b of relevant) {
     const spent = (monthTxs ?? []).filter((t) => b.category_id === 'ALL' || (t.category_id === b.category_id && (!b.sub_category_id || t.sub_category_id === b.sub_category_id))).reduce((s, t) => s + Number(t.amount), 0);
@@ -1679,13 +1712,15 @@ Deno.serve(async (req) => {
   }
 
   const userId: string = linkRow.user_id;
-  const [{ data: wallets }, { data: categories }, { data: budgets }] = await Promise.all([
+  const [{ data: wallets }, { data: categories }, { data: budgets }, { data: userSettingsRow }] = await Promise.all([
     supabase.from('wallets').select('*').eq('user_id', userId).eq('archived', false),
     supabase.from('categories').select('*').eq('user_id', userId),
     supabase.from('budgets').select('*').eq('user_id', userId),
+    supabase.from('user_settings').select('month_cutoff_day').eq('user_id', userId).maybeSingle(),
   ]);
   const walletList = (wallets ?? []) as WalletRow[]; const catList = (categories ?? []) as CategoryRow[]; const budgetList = (budgets ?? []) as BudgetRow[];
-  const wibNow = getWibNow(); const today = wibNow.toISOString().slice(0, 10); const monthKey = today.slice(0, 7); const nowTime = wibNow.toISOString().slice(11, 16);
+  const cutoffDay = clampCutoffDay((userSettingsRow as { month_cutoff_day?: number } | null)?.month_cutoff_day);
+  const wibNow = getWibNow(); const today = wibNow.toISOString().slice(0, 10); const monthKey = getPeriodMonthKeyForDate(today, cutoffDay); const nowTime = wibNow.toISOString().slice(11, 16);
 
   // Reply handler for [✂️ Split] ForceReply prompt
   const replyText: string = String(msg.reply_to_message?.text ?? '');
@@ -1825,7 +1860,7 @@ Deno.serve(async (req) => {
       const updates = computeWalletDeltas(walletList, { type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null }, 1);
       await applyWalletUpdates(updates, nowIso);
       const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
-      const alertText = txType === 'expense' ? await computeBudgetAlertsText(userId, txDate.slice(0, 7), budgetList, catList, matchedCat?.id, matchedSub?.id) : '';
+      const alertText = txType === 'expense' ? await computeBudgetAlertsText(userId, getPeriodMonthKeyForDate(txDate, cutoffDay), budgetList, catList, matchedCat?.id, matchedSub?.id, cutoffDay) : '';
       const itemsLines = Array.isArray(parsed.items) && parsed.items.length ? `\n\n🧾 <b>Rincian Item:</b>\n${parsed.items.slice(0, 10).map((i) => `• ${i.qty}× ${escHtml(i.name)} — ${formatIDR(i.price)}`).join('\n')}` : '';
       const splitHint = autoSplitGroups.length >= 2
         ? `\n\n✂️ <i>Terdeteksi ${autoSplitGroups.length} kategori berbeda. Tekan <b>Split (${autoSplitGroups.length})</b> untuk memecah otomatis.</i>`
@@ -2024,7 +2059,8 @@ Deno.serve(async (req) => {
   if (cmd === '/budget') {
     const activeBudgets = budgetList.filter((b) => b.month_key === 'monthly' || b.month_key === monthKey);
     if (!activeBudgets.length) { await sendTelegram(chatId, '🎯 Belum ada aturan budget. Tambahkan di tab <b>Budget & Alert</b> pada web app.'); return new Response('ok'); }
-    const { data: monthTxs } = await supabase.from('transactions').select('amount, category_id, sub_category_id').eq('user_id', userId).eq('type', 'expense').like('tx_date', `${monthKey}%`);
+    const range = getPeriodRangeForMonth(monthKey, cutoffDay);
+    const { data: monthTxs } = await supabase.from('transactions').select('amount, category_id, sub_category_id').eq('user_id', userId).eq('type', 'expense').gte('tx_date', range.start).lte('tx_date', range.end);
     const lines = activeBudgets.map((b) => {
       const spent = (monthTxs ?? []).filter((t) => b.category_id === 'ALL' || (t.category_id === b.category_id && (!b.sub_category_id || t.sub_category_id === b.sub_category_id))).reduce((s, t) => s + Number(t.amount), 0);
       const limit = Number(b.limit_amount) || 1; const pct = Math.round((spent / limit) * 100); const rem = limit - spent;
@@ -2032,7 +2068,8 @@ Deno.serve(async (req) => {
       const label = b.category_id === 'ALL' ? 'Total Bulanan' : sub ? `${cat?.name ?? b.category_id} / ${sub.name}` : (cat?.name ?? b.category_id);
       return `${pct >= 100 ? '🚨' : pct >= Number(b.alert_threshold || 80) ? '⚠️' : '✅'} <b>${escHtml(label)}</b>: ${pct}% <i>(${rem < 0 ? `lebih ${formatIDR(Math.abs(rem))}` : `sisa ${formatIDR(rem)}`})</i>`;
     });
-    await sendTelegram(chatId, `🎯 <b>Status Budget ${formatMonthID(monthKey)}</b>\n${lines.join('\n')}`);
+    const rangeNote = cutoffDay > 1 ? ` <i>(${formatDateID(range.start)} – ${formatDateID(range.end)})</i>` : '';
+    await sendTelegram(chatId, `🎯 <b>Status Budget ${formatMonthID(monthKey)}</b>${rangeNote}\n${lines.join('\n')}`);
     return new Response('ok');
   }
   if (cmd === '/batal' || cmd === '/undo') {
@@ -2054,7 +2091,7 @@ Deno.serve(async (req) => {
     const updates = computeWalletDeltas(walletList, { type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null }, 1);
     await applyWalletUpdates(updates, nowIso);
     const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
-    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, monthKey, budgetList, catList, p.category?.id, p.subCategory?.id) : '';
+    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, monthKey, budgetList, catList, p.category?.id, p.subCategory?.id, cutoffDay) : '';
     const txObj: TxRow = { id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null, category_id: p.category?.id ?? null, sub_category_id: p.subCategory?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, merchant: null, source: 'telegram' };
     await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText), buildTxKeyboard(txObj));
     return new Response('ok');

@@ -35,6 +35,7 @@ import {
   type SyncEntityMap,
   type SyncTable,
 } from '../services/supabaseSync';
+import { upsertUserSettingsToCloud } from '../services/userSettingsSync';
 
 function applyTransactionToWallets(wallets: Wallet[], tx: Transaction, direction: 1 | -1): Wallet[] {
   const delta = tx.amount * direction;
@@ -97,6 +98,7 @@ interface FinanceStore {
   setActiveTab: (tab: NavTab) => void;
   setSelectedMonth: (month: string) => void;
   setMonthCutoffDay: (day: number) => void;
+  applyRemoteMonthCutoffDay: (day: number) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   toggleTheme: () => void;
   setIsMobileLayout: (mobile: boolean) => void;
@@ -328,6 +330,15 @@ export const useFinanceStore = create<FinanceStore>()(
       setSelectedMonth: (selectedMonth) => set({ selectedMonth }),
       setMonthCutoffDay: (day) => {
         const clamped = clampCutoffDay(day);
+        set({
+          monthCutoffDay: clamped,
+          selectedMonth: getCurrentPeriodMonthKey(new Date(), clamped),
+        });
+        void upsertUserSettingsToCloud({ monthCutoffDay: clamped });
+      },
+      applyRemoteMonthCutoffDay: (day) => {
+        const clamped = clampCutoffDay(day);
+        if (get().monthCutoffDay === clamped) return;
         set({
           monthCutoffDay: clamped,
           selectedMonth: getCurrentPeriodMonthKey(new Date(), clamped),
