@@ -15,8 +15,10 @@ export interface Wallet {
   name: string;
   kind: WalletKind;
   subType: WalletSubType;
-  /** Always stored as positive magnitude. For liabilities, represents remaining debt owed. */
+  /** Asset wallets may go negative (e.g. over-budget personal Cash). Liabilities store remaining debt >= 0. */
   balance: number;
+  /** Whether an asset wallet is included in Total Assets & Net Worth (default: true). */
+  includeInNetWorth?: boolean;
   creditLimit?: number;
   dueDay?: number;
   color: string;

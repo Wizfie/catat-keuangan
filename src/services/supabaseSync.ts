@@ -97,7 +97,8 @@ export function walletToRow(w: Wallet, userId: string) {
     name: w.name,
     kind: w.kind,
     sub_type: w.subType,
-    balance: Math.max(0, Math.round(w.balance)),
+    balance: w.kind === 'liability' ? Math.max(0, Math.round(w.balance)) : Math.round(w.balance),
+    include_in_net_worth: w.includeInNetWorth !== false,
     credit_limit: w.creditLimit ?? null,
     due_day: w.dueDay ?? null,
     color: w.color,
@@ -115,6 +116,8 @@ export function rowToWallet(row: Record<string, any>): Wallet {
     kind: row.kind,
     subType: row.sub_type,
     balance: Number(row.balance) || 0,
+    includeInNetWorth:
+      row.include_in_net_worth === undefined ? true : Boolean(row.include_in_net_worth),
     creditLimit: row.credit_limit ? Number(row.credit_limit) : undefined,
     dueDay: row.due_day ?? undefined,
     color: row.color || '#2563eb',
@@ -386,6 +389,19 @@ async function resolveUserId(client: SupabaseClient, config: IntegrationConfig):
 // Full Push / Pull Sync
 // =============================================================================
 
+async function upsertWalletRowsWithFallback(
+  client: SupabaseClient,
+  rows: Record<string, unknown>[]
+) {
+  const res = await client.from('wallets').upsert(rows);
+  if (res.error && /include_in_net_worth/i.test(res.error.message)) {
+    // Graceful fallback if user has not yet run the ALTER TABLE migration in Supabase
+    const stripped = rows.map(({ include_in_net_worth: _omit, ...rest }) => rest);
+    return client.from('wallets').upsert(stripped);
+  }
+  return res;
+}
+
 export async function pushStateToSupabase(
   config: IntegrationConfig,
   bundle: SyncBundle
@@ -401,9 +417,10 @@ export async function pushStateToSupabase(
   try {
     // Upsert parents first to satisfy FK constraints (transactions -> wallets, categories)
     if (bundle.wallets.length > 0) {
-      const { error } = await client
-        .from('wallets')
-        .upsert(bundle.wallets.map((w) => walletToRow(w, userId)));
+      const { error } = await upsertWalletRowsWithFallback(
+        client,
+        bundle.wallets.map((w) => walletToRow(w, userId))
+      );
       if (error) throw error;
     }
 
@@ -546,7 +563,11 @@ export async function upsertRemoteEntity<T extends SyncTable>(
   const userId = await resolveUserId(client, config);
   if (!userId) return { ok: false, message: 'Belum login ke Supabase Auth.' };
 
-  const { error } = await client.from(table).upsert(entityToRow(table, item, userId));
+  const row = entityToRow(table, item, userId);
+  const { error } =
+    table === 'wallets'
+      ? await upsertWalletRowsWithFallback(client, [row])
+      : await client.from(table).upsert(row);
   if (error) return { ok: false, message: `[${table}] ${error.message}` };
   return { ok: true };
 }

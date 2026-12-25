@@ -2,6 +2,8 @@ import {
   ChevronDown,
   Cloud,
   CreditCard,
+  Eye,
+  EyeOff,
   HandCoins,
   History,
   Loader2,
@@ -97,6 +99,7 @@ export function WalletsView({
   const [dueDay, setDueDay] = useState('');
   const [color, setColor] = useState('#2563eb');
   const [note, setNote] = useState('');
+  const [includeInNetWorth, setIncludeInNetWorth] = useState(true);
 
   // Balance adjustment audit log
   const [balanceLogs, setBalanceLogs] = useState<WalletBalanceLog[]>(() => loadWalletBalanceLogs());
@@ -143,6 +146,7 @@ export function WalletsView({
     setDueDay('');
     setColor(defaultKind === 'asset' ? '#2563eb' : '#e11d48');
     setNote('');
+    setIncludeInNetWorth(true);
     setShowForm(true);
   };
 
@@ -156,6 +160,7 @@ export function WalletsView({
     setDueDay(w.dueDay ? String(w.dueDay) : '');
     setColor(w.color);
     setNote(w.note ?? '');
+    setIncludeInNetWorth(w.includeInNetWorth !== false);
     setShowForm(true);
   };
 
@@ -163,11 +168,13 @@ export function WalletsView({
     e.preventDefault();
     if (!name.trim()) return;
     const chosenSub = SUBTYPES.find((s) => s.value === subType);
+    const parsedBal = Math.round(Number(balance) || 0);
     const payload = {
       name: name.trim(),
       kind,
       subType,
-      balance: Math.max(0, Math.round(Number(balance) || 0)),
+      balance: kind === 'asset' ? parsedBal : Math.max(0, parsedBal),
+      includeInNetWorth: kind === 'asset' ? includeInNetWorth : true,
       creditLimit: creditLimit ? Math.max(0, Math.round(Number(creditLimit))) : undefined,
       dueDay: dueDay ? Math.min(31, Math.max(1, Number(dueDay))) : undefined,
       color,
@@ -196,8 +203,9 @@ export function WalletsView({
     setShowForm(false);
   };
 
-  const totalGross = nw.totalAssets + nw.totalLiabilities;
-  const assetPct = totalGross > 0 ? Math.round((nw.totalAssets / totalGross) * 100) : 100;
+  const posAssets = Math.max(0, nw.totalAssets);
+  const totalGross = posAssets + nw.totalLiabilities;
+  const assetPct = totalGross > 0 ? Math.max(0, Math.min(100, Math.round((posAssets / totalGross) * 100))) : 100;
   const inputCls =
     'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
 
@@ -298,9 +306,14 @@ export function WalletsView({
         </div>
 
         <div className="mt-4">
-          <div className="mb-1.5 flex justify-between text-xs font-medium">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
             <span className="text-zinc-700">
               Aset: <strong className="text-blue-600 tabular-nums">{formatIDR(nw.totalAssets)}</strong> ({assetPct}%)
+              {nw.excludedAssetWallets.length > 0 && (
+                <span className="ml-1.5 text-[11px] font-normal text-zinc-400 tabular-nums">
+                  · {formatIDR(nw.excludedAssets)} disembunyikan
+                </span>
+              )}
             </span>
             <span className="text-zinc-700">
               Liabilitas: <strong className="text-rose-600 tabular-nums">{formatIDR(nw.totalLiabilities)}</strong> ({100 - assetPct}%)
@@ -366,16 +379,43 @@ export function WalletsView({
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">
-                {kind === 'asset' ? 'Saldo Saat Ini (Rp)' : 'Sisa Utang / Tagihan (Rp)'}
-              </label>
+              <div className="mb-1 flex items-center gap-1">
+                <label className="text-[11px] font-medium text-zinc-500">
+                  {kind === 'asset' ? 'Saldo Saat Ini (Rp)' : 'Sisa Utang / Tagihan (Rp)'}
+                </label>
+                {kind === 'asset' && (
+                  <InfoTooltip
+                    align="left"
+                    text="Dompet aset boleh bernilai minus (contoh: dompet Cash pribadi melebihi jatah bulanan) agar saldo tetap continue."
+                  />
+                )}
+              </div>
               <CurrencyInput
                 value={balance}
                 onChangeDigits={setBalance}
+                allowNegative={kind === 'asset'}
                 placeholder="0"
                 className={`${inputCls} tabular-nums`}
               />
             </div>
+
+            {kind === 'asset' && (
+              <div className="flex items-end">
+                <label className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50/70 px-3 text-xs font-medium text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={includeInNetWorth}
+                    onChange={(e) => setIncludeInNetWorth(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                  />
+                  <span className="truncate">Hitung di Total Aset</span>
+                  <InfoTooltip
+                    align="right"
+                    text="Matikan untuk menyembunyikan dompet ini (misal Tabungan / Dana Darurat) dari perhitungan Total Aset, Net Worth, dan Rekap Usaha."
+                  />
+                </label>
+              </div>
+            )}
 
             {kind === 'liability' && (
               <div className="grid grid-cols-2 gap-2">
@@ -434,9 +474,13 @@ export function WalletsView({
 
       {/* Assets */}
       <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
-            <WalletIcon size={15} className="text-blue-600" /> Aset & Multi Dompet ({nw.assetWallets.length})
+            <WalletIcon size={15} className="text-blue-600" /> Aset & Multi Dompet ({nw.includedAssetWallets.length}/{nw.assetWallets.length})
+            <InfoTooltip
+              align="left"
+              text="Gunakan checklist di kartu dompet untuk memasukkan atau menyembunyikan dompet (misal Tabungan) dari Total Aset."
+            />
           </h3>
           <span className="text-sm font-semibold text-zinc-900 tabular-nums">
             {formatIDR(nw.totalAssets)}
@@ -444,57 +488,95 @@ export function WalletsView({
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-          {nw.assetWallets.map((w) => (
-            <SwipeableRow
-              key={w.id}
-              enabled={isMobileLayout}
-              itemLabel={w.name}
-              onEdit={() => openEdit(w)}
-              onDelete={() => deleteWallet(w.id)}
-              onTap={isMobileLayout ? () => openEdit(w) : undefined}
-              className="border border-zinc-200 shadow-2xs"
-            >
-              <div className="group flex h-full flex-col justify-between bg-white p-3 sm:p-4">
-                <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-                  <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                    <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'sm' : 'lg'} />
-                    <div className="min-w-0">
-                      <h4 className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">{w.name}</h4>
-                      <p className="truncate text-[10px] text-zinc-500 sm:text-xs">
-                        {SUBTYPES.find((s) => s.value === w.subType)?.label ?? w.subType}
-                      </p>
+          {nw.assetWallets.map((w) => {
+            const included = w.includeInNetWorth !== false;
+            return (
+              <SwipeableRow
+                key={w.id}
+                enabled={isMobileLayout}
+                itemLabel={w.name}
+                onEdit={() => openEdit(w)}
+                onDelete={() => deleteWallet(w.id)}
+                onTap={isMobileLayout ? () => openEdit(w) : undefined}
+                className={`border shadow-2xs ${
+                  included ? 'border-zinc-200' : 'border-dashed border-zinc-300 opacity-80'
+                }`}
+              >
+                <div className="group flex h-full flex-col justify-between bg-white p-3 sm:p-4">
+                  <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                      <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'sm' : 'lg'} />
+                      <div className="min-w-0">
+                        <h4 className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">{w.name}</h4>
+                        <p className="truncate text-[10px] text-zinc-500 sm:text-xs">
+                          {SUBTYPES.find((s) => s.value === w.subType)?.label ?? w.subType}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateWallet(w.id, { includeInNetWorth: !included });
+                        }}
+                        title={
+                          included
+                            ? 'Termasuk Total Aset — klik untuk sembunyikan'
+                            : 'Disembunyikan dari Total Aset — klik untuk masukkan'
+                        }
+                        aria-label={
+                          included
+                            ? `Sembunyikan ${w.name} dari Total Aset`
+                            : `Masukkan ${w.name} ke Total Aset`
+                        }
+                        className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium transition ${
+                          included
+                            ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                            : 'border-zinc-200 bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
+                        }`}
+                      >
+                        {included ? <Eye size={11} /> : <EyeOff size={11} />}
+                        <span className="hidden sm:inline">{included ? 'Aset' : 'Sembunyi'}</span>
+                      </button>
+                      {!isMobileLayout && (
+                        <div className="flex gap-0.5 opacity-0 transition group-hover:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(w)}
+                            className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                            aria-label="Edit dompet"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteWallet(w.id)}
+                            className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                            aria-label="Hapus dompet"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
-                  {!isMobileLayout && (
-                    <div className="flex gap-1 opacity-0 transition group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(w)}
-                        className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                        aria-label="Edit dompet"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteWallet(w.id)}
-                        className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
-                        aria-label="Hapus dompet"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  )}
+                  <div className="mt-2.5 flex items-end justify-between gap-1 border-t border-zinc-100 pt-2 sm:mt-3 sm:pt-2.5">
+                    <span className="truncate text-[10px] text-zinc-400 sm:text-xs">
+                      {!included ? 'Di luar Total Aset' : w.note || 'Saldo aktif'}
+                    </span>
+                    <span
+                      className={`truncate text-[13px] font-semibold tabular-nums sm:text-base ${
+                        w.balance < 0 ? 'text-rose-600' : 'text-zinc-950'
+                      }`}
+                    >
+                      {formatIDR(w.balance)}
+                    </span>
+                  </div>
                 </div>
-                <div className="mt-2.5 flex items-end justify-between gap-1 border-t border-zinc-100 pt-2 sm:mt-3 sm:pt-2.5">
-                  <span className="hidden truncate text-xs text-zinc-400 sm:inline">{w.note || 'Saldo aktif'}</span>
-                  <span className="truncate text-[13px] font-semibold text-zinc-950 tabular-nums sm:text-base">
-                    {formatIDR(w.balance)}
-                  </span>
-                </div>
-              </div>
-            </SwipeableRow>
-          ))}
+              </SwipeableRow>
+            );
+          })}
         </div>
       </section>
 

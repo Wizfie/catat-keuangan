@@ -8,7 +8,8 @@ create table if not exists public.wallets (
   name text not null,
   kind text not null check (kind in ('asset', 'liability')),
   sub_type text not null,
-  balance bigint not null default 0 check (balance >= 0),
+  balance bigint not null default 0,
+  include_in_net_worth boolean not null default true,
   credit_limit bigint,
   due_day smallint check (due_day between 1 and 31),
   color text not null default '#2563eb',
@@ -18,6 +19,12 @@ create table if not exists public.wallets (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Idempotent migration for existing databases:
+-- 1) Allow negative balances on asset wallets (e.g. personal Cash continue balance)
+-- 2) Support per-wallet checklist to include/hide from Total Assets & Net Worth
+alter table public.wallets drop constraint if exists wallets_balance_check;
+alter table public.wallets add column if not exists include_in_net_worth boolean not null default true;
 
 create table if not exists public.categories (
   id text primary key,

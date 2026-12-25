@@ -31,6 +31,7 @@ import {
   computeReceivableStatus,
   type ReceivableItem,
 } from '../../services/receivablesSync';
+import { computeBusinessReview } from '../businessReview';
 
 describe('Calculated Numeric Input', () => {
   it('evaluates basic math with operator precedence', () => {
@@ -383,5 +384,91 @@ describe('Receivables (Piutang) Helpers', () => {
     expect(summary.openCount).toBe(2);
     expect(summary.overdueCount).toBe(1);
     expect(summary.settledCount).toBe(1);
+  });
+});
+
+describe('Asset Checklist Toggle, Negative Balance & Rekap Usaha', () => {
+  it('excludes hidden asset wallets from Net Worth and preserves negative asset balances', () => {
+    const iso = '2026-12-25T00:00:00Z';
+    const nw = computeNetWorth([
+      {
+        id: 'w_biz',
+        name: 'BUSSINES',
+        kind: 'asset',
+        subType: 'bank',
+        balance: 17_000_000,
+        includeInNetWorth: true,
+        color: '#2563eb',
+        icon: 'Landmark',
+        createdAt: iso,
+        updatedAt: iso,
+      },
+      {
+        id: 'w_cash',
+        name: 'Cash',
+        kind: 'asset',
+        subType: 'cash',
+        balance: -500_000,
+        includeInNetWorth: true,
+        color: '#10b981',
+        icon: 'Banknote',
+        createdAt: iso,
+        updatedAt: iso,
+      },
+      {
+        id: 'w_savings',
+        name: 'Tabungan Darurat',
+        kind: 'asset',
+        subType: 'savings',
+        balance: 10_000_000,
+        includeInNetWorth: false,
+        color: '#6366f1',
+        icon: 'PiggyBank',
+        createdAt: iso,
+        updatedAt: iso,
+      },
+    ]);
+
+    expect(nw.totalAssets).toBe(16_500_000);
+    expect(nw.excludedAssets).toBe(10_000_000);
+    expect(nw.netWorth).toBe(16_500_000);
+    expect(nw.includedAssetWallets).toHaveLength(2);
+    expect(nw.excludedAssetWallets).toHaveLength(1);
+  });
+
+  it('computes Rekap Usaha accurately with pending tgl 26 salary, separate supplier debt, and negative Cash', () => {
+    // Case 1: Pending tgl 26 salary (5.5jt) in bank, not yet added to Cash (2.5jt)
+    const c1 = computeBusinessReview({
+      periodKey: '2026-12',
+      totalCash: 24_000_000,
+      remainingPersonalBalance: 2_500_000,
+      pendingSalary: 5_500_000,
+      receivables: 1_000_000,
+      ccDue: 0,
+      businessDebt: 0,
+      priorCapital: 15_000_000,
+    });
+    expect(c1.pureBusinessCash).toBe(16_000_000);
+    expect(c1.netBusinessPosition).toBe(17_000_000);
+    expect(c1.profit).toBe(2_000_000);
+    expect(c1.readyToClose).toBe(true);
+
+    // Case 2: Continue-minus personal Cash (-500rb) + CC (300rb) + separate Supplier Debt (200rb) + Receivables (1jt)
+    const c2 = computeBusinessReview({
+      periodKey: '2026-12',
+      totalCash: 16_000_000,
+      remainingPersonalBalance: -500_000,
+      pendingSalary: 0,
+      receivables: 1_000_000,
+      ccDue: 300_000,
+      businessDebt: 200_000,
+      priorCapital: 15_000_000,
+    });
+    expect(c2.pureBusinessCash).toBe(16_500_000);
+    expect(c2.totalLiabilities).toBe(500_000);
+    expect(c2.netBusinessPosition).toBe(17_000_000);
+    expect(c2.personalDeficit).toBe(500_000);
+    expect(c2.profit).toBe(2_000_000);
+    expect(c2.readyToClose).toBe(true);
   });
 });

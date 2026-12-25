@@ -11,11 +11,12 @@ interface CurrencyInputProps {
   id?: string;
   name?: string;
   zeroAsEmpty?: boolean;
+  allowNegative?: boolean;
 }
 
 /**
  * Numeric text input that displays Indonesian "." thousand separators (e.g. 1.500.000)
- * while emitting clean digit-only strings on change.
+ * while emitting clean digit strings (with optional leading "-" when allowNegative=true).
  */
 export function CurrencyInput({
   value,
@@ -28,17 +29,32 @@ export function CurrencyInput({
   id,
   name,
   zeroAsEmpty = false,
+  allowNegative = false,
 }: CurrencyInputProps) {
   const normalizedInput =
     zeroAsEmpty && (value === 0 || value === '0') ? '' : value;
-  const displayValue = formatThousandDots(normalizedInput);
+
+  let displayValue = '';
+  if (allowNegative && normalizedInput === '-') {
+    displayValue = '-';
+  } else if (
+    allowNegative &&
+    normalizedInput !== null &&
+    normalizedInput !== undefined &&
+    String(normalizedInput).trim().startsWith('-')
+  ) {
+    const absFormatted = formatThousandDots(String(normalizedInput).replace('-', ''));
+    displayValue = absFormatted ? `-${absFormatted}` : '-';
+  } else {
+    displayValue = formatThousandDots(normalizedInput);
+  }
 
   return (
     <input
       id={id}
       name={name}
       type="text"
-      inputMode="numeric"
+      inputMode={allowNegative ? 'text' : 'numeric'}
       autoComplete="off"
       required={required}
       disabled={disabled}
@@ -46,13 +62,15 @@ export function CurrencyInput({
       value={displayValue}
       placeholder={placeholder}
       onChange={(e) => {
-        const digits = e.target.value.replace(/\D/g, '');
+        const raw = e.target.value;
+        const isNeg = allowNegative && raw.trimStart().startsWith('-');
+        const digits = raw.replace(/\D/g, '');
         if (!digits) {
-          onChangeDigits('');
+          onChangeDigits(isNeg ? '-' : '');
           return;
         }
         const stripped = digits.replace(/^0+(?=\d)/, '');
-        onChangeDigits(stripped);
+        onChangeDigits(isNeg && stripped !== '0' ? `-${stripped}` : stripped);
       }}
       className={className}
     />

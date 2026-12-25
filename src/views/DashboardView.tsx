@@ -110,6 +110,11 @@ export function DashboardView() {
             <p className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 sm:text-base">
               {formatIDR(nw.totalAssets)}
             </p>
+            {nw.excludedAssetWallets.length > 0 && (
+              <p className="mt-0.5 text-[10px] text-zinc-400 tabular-nums">
+                +{formatIDR(nw.excludedAssets)} di luar aset
+              </p>
+            )}
           </div>
           <div>
             <p className="text-[11px] font-medium text-zinc-500">Total Liabilitas</p>
@@ -406,12 +411,16 @@ export function DashboardView() {
           {wallets
             .filter((w) => !w.archived)
             .slice(0, isMobileLayout ? 4 : 12)
-            .map((w) => (
+            .map((w) => {
+              const hiddenAsset = w.kind === 'asset' && w.includeInNetWorth === false;
+              return (
               <button
                 key={w.id}
                 type="button"
                 onClick={() => setActiveTab('wallets')}
-                className="flex min-w-0 flex-col justify-between rounded-xl border border-zinc-200 bg-white p-2.5 text-left shadow-2xs transition hover:border-blue-300 sm:min-w-[164px] sm:shrink-0 sm:p-3"
+                className={`flex min-w-0 flex-col justify-between rounded-xl border bg-white p-2.5 text-left shadow-2xs transition hover:border-blue-300 sm:min-w-[164px] sm:shrink-0 sm:p-3 ${
+                  hiddenAsset ? 'border-dashed border-zinc-300 opacity-80' : 'border-zinc-200'
+                }`}
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'xs' : 'sm'} />
@@ -419,17 +428,19 @@ export function DashboardView() {
                     className={`rounded-md border px-1.5 py-0.5 text-[9px] font-medium sm:text-[10px] ${
                       w.kind === 'liability'
                         ? 'border-rose-200 bg-rose-50/70 text-rose-700'
-                        : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                        : hiddenAsset
+                          ? 'border-zinc-200 bg-zinc-100 text-zinc-500'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                     }`}
                   >
-                    {w.kind === 'liability' ? 'Utang' : 'Aset'}
+                    {w.kind === 'liability' ? 'Utang' : hiddenAsset ? 'Sembunyi' : 'Aset'}
                   </span>
                 </div>
                 <div className="mt-2">
                   <p className="truncate text-[11px] text-zinc-500 sm:text-xs">{w.name}</p>
                   <p
                     className={`mt-0.5 truncate text-[13px] font-semibold tabular-nums sm:text-sm ${
-                      w.kind === 'liability' ? 'text-rose-600' : 'text-zinc-950'
+                      w.kind === 'liability' || w.balance < 0 ? 'text-rose-600' : 'text-zinc-950'
                     }`}
                   >
                     {w.kind === 'liability' ? '-' : ''}
@@ -437,7 +448,8 @@ export function DashboardView() {
                   </p>
                 </div>
               </button>
-            ))}
+              );
+            })}
         </div>
       </section>
 

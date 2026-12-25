@@ -3,29 +3,38 @@ import { formatShortMonthLabel, isDateInPeriod, shiftMonth } from './format';
 
 export interface NetWorthSummary {
   totalAssets: number;
+  excludedAssets: number;
   totalLiabilities: number;
   netWorth: number;
   debtToAssetRatio: number;
   assetWallets: Wallet[];
+  includedAssetWallets: Wallet[];
+  excludedAssetWallets: Wallet[];
   liabilityWallets: Wallet[];
 }
 
 export function computeNetWorth(wallets: Wallet[]): NetWorthSummary {
   const active = wallets.filter((w) => !w.archived);
   const assetWallets = active.filter((w) => w.kind === 'asset');
+  const includedAssetWallets = assetWallets.filter((w) => w.includeInNetWorth !== false);
+  const excludedAssetWallets = assetWallets.filter((w) => w.includeInNetWorth === false);
   const liabilityWallets = active.filter((w) => w.kind === 'liability');
 
-  const totalAssets = assetWallets.reduce((sum, w) => sum + Math.max(0, w.balance), 0);
+  const totalAssets = includedAssetWallets.reduce((sum, w) => sum + w.balance, 0);
+  const excludedAssets = excludedAssetWallets.reduce((sum, w) => sum + w.balance, 0);
   const totalLiabilities = liabilityWallets.reduce((sum, w) => sum + Math.max(0, w.balance), 0);
   const netWorth = totalAssets - totalLiabilities;
   const debtToAssetRatio = totalAssets > 0 ? Math.round((totalLiabilities / totalAssets) * 100) : 0;
 
   return {
     totalAssets,
+    excludedAssets,
     totalLiabilities,
     netWorth,
     debtToAssetRatio,
     assetWallets,
+    includedAssetWallets,
+    excludedAssetWallets,
     liabilityWallets,
   };
 }
@@ -257,6 +266,8 @@ export function computeNetWorthHistory(
 
     // Undo this month's transactions to estimate previous month-end balances
     const monthTxs = transactions.filter((t) => isDateInPeriod(t.date, mKey, cutoffDay));
+    const isIncludedAsset = (w?: Wallet) => Boolean(w && w.kind === 'asset' && w.includeInNetWorth !== false);
+
     for (const tx of monthTxs) {
       const fromWallet = walletMap.get(tx.walletId);
       const toWallet = tx.toWalletId ? walletMap.get(tx.toWalletId) : undefined;
@@ -264,26 +275,30 @@ export function computeNetWorthHistory(
       if (tx.type === 'income') {
         if (fromWallet?.kind === 'liability') {
           runningLiabilities += tx.amount;
-        } else {
+        } else if (isIncludedAsset(fromWallet)) {
           runningAssets -= tx.amount;
         }
       } else if (tx.type === 'expense') {
         if (fromWallet?.kind === 'liability') {
           runningLiabilities -= tx.amount;
-        } else {
+        } else if (isIncludedAsset(fromWallet)) {
           runningAssets += tx.amount;
         }
       } else if (tx.type === 'debt_payment') {
         // Paid from asset to liability -> undo means asset goes back up, liability goes back up
-        runningAssets += tx.amount;
+        if (isIncludedAsset(fromWallet)) runningAssets += tx.amount;
         runningLiabilities += tx.amount;
       } else if (tx.type === 'transfer' && fromWallet && toWallet) {
-        if (fromWallet.kind === 'asset' && toWallet.kind === 'liability') {
+        if (isIncludedAsset(fromWallet) && toWallet.kind === 'liability') {
           runningAssets += tx.amount;
           runningLiabilities += tx.amount;
-        } else if (fromWallet.kind === 'liability' && toWallet.kind === 'asset') {
+        } else if (fromWallet.kind === 'liability' && isIncludedAsset(toWallet)) {
           runningAssets -= tx.amount;
           runningLiabilities -= tx.amount;
+        } else if (isIncludedAsset(fromWallet) && !isIncludedAsset(toWallet) && toWallet.kind === 'asset') {
+          runningAssets += tx.amount;
+        } else if (!isIncludedAsset(fromWallet) && fromWallet.kind === 'asset' && isIncludedAsset(toWallet)) {
+          runningAssets -= tx.amount;
         }
       }
     }

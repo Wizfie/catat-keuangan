@@ -1,24 +1,26 @@
 export interface BusinessReviewDraft {
   /** YYYY-MM period being reviewed (e.g. '2026-12') */
   periodKey: string;
-  /** All cash across bank accounts + wallets/e-wallets at check time (tgl 27) */
+  /** All actual money across banks + e-wallets + physical cash at month-end review */
   totalCash: number | null;
-  /** Salary income deposited around tgl 26 */
-  salaryIncome: number | null;
-  /** Leftover personal budget from prior month */
-  initialPersonalBalance: number | null;
-  /** Total personal / daily spending this period */
-  personalExpense: number | null;
-  /** Unpaid customer receivables */
+  /** Current personal wallet remaining balance (auto-read from personal wallet, CAN BE NEGATIVE) */
+  remainingPersonalBalance: number | null;
+  /** New tgl 26 salary already sitting in bank/totalCash but NOT yet added to personal wallet */
+  pendingSalary: number | null;
+  /** Unpaid customer receivables (auto-read from business receivables) */
   receivables: number | null;
-  /** Unpaid supplier / business payables */
-  businessDebt: number | null;
-  /** Due CC/Paylater bill up to cutoff 25 (0 if already paid on tgl 26/27) */
+  /** Unpaid CC / PayLater bills (0 if already paid) */
   ccDue: number | null;
-  /** New CC/Paylater transactions after cutoff 25 (tgl 26-27) */
-  ccAfterCutoff: number | null;
-  /** Prior month's Net Business Position baseline (empty/0 = first month) */
+  /** Unpaid supplier / business payables (separate input) */
+  businessDebt: number | null;
+  /** Prior month's Net Business Position / Business wallet balance */
   priorCapital: number | null;
+}
+
+export interface BusinessReviewSettings {
+  businessWalletId: string;
+  personalWalletId: string;
+  lastSalaryAmount: number;
 }
 
 export interface BusinessClosingRecord {
@@ -52,31 +54,27 @@ export interface ConsistencyCheck {
 
 export interface BusinessReviewCalc {
   totalCash: number;
-  salaryIncome: number;
-  initialPersonalBalance: number;
-  personalExpense: number;
+  remainingPersonalBalance: number;
+  pendingSalary: number;
   receivables: number;
   businessDebt: number;
   ccDue: number;
-  ccAfterCutoff: number;
   priorCapital: number;
-  personalBudgetAvailable: number;
-  remainingPersonalBalance: number;
   pureBusinessCash: number;
   totalLiabilities: number;
   netBusinessPosition: number;
-  prive: number;
+  /** Positive magnitude when personal wallet is negative (informational only; already preserved by continue-minus math) */
+  personalDeficit: number;
   profit: number;
-  budgetDiff: number;
-  budgetStatus: 'empty' | 'surplus' | 'exceeded';
   isComplete: boolean;
-  missingCount: number;
   checks: ConsistencyCheck[];
   allChecksOk: boolean;
   readyToClose: boolean;
 }
 
-const DRAFT_KEY = 'dompetku_business_review_draft_v1';
+const DRAFT_KEY = 'dompetku_business_review_draft_v2';
+const LEGACY_DRAFT_KEY = 'dompetku_business_review_draft_v1';
+const SETTINGS_KEY = 'dompetku_business_review_settings_v1';
 const CLOSINGS_KEY = 'dompetku_business_closings_v1';
 
 const MONTH_NAMES_ID = [
@@ -122,14 +120,12 @@ export function createEmptyBusinessDraft(periodKey: string): BusinessReviewDraft
   return {
     periodKey,
     totalCash: null,
-    salaryIncome: null,
-    initialPersonalBalance: null,
-    personalExpense: null,
-    receivables: null,
-    businessDebt: null,
-    ccDue: null,
-    ccAfterCutoff: null,
-    priorCapital: null,
+    remainingPersonalBalance: 0,
+    pendingSalary: 0,
+    receivables: 0,
+    ccDue: 0,
+    businessDebt: 0,
+    priorCapital: 0,
   };
 }
 
@@ -139,94 +135,57 @@ function n(val: number | null | undefined): number {
 }
 
 /**
- * Exact formula parity with dev/Rekap Keuangan.xlsm:
- * - Jatah Pribadi = Gaji + Saldo Pribadi Awal
- * - Sisa Jatah Pribadi = MAX(0, Jatah - Pengeluaran Pribadi)
- * - Kas Usaha Murni = Total Cash - Sisa Jatah Pribadi
- * - Total Kewajiban = Hutang Usaha + CC Jatuh Tempo + CC Setelah Cutoff 25
- * - Posisi Bersih Usaha = Kas Usaha Murni + Piutang - Total Kewajiban
- * - Prive = MAX(0, Pengeluaran Pribadi - Jatah)
- * - Laba = (Posisi Bersih - Modal Bulan Lalu) + Prive (bulan pertama = Posisi Bersih)
+ * Simplified continue-balance business closing formula:
+ * - Kas Usaha Murni = Total Uang Semua Tempat - Sisa Dompet Pribadi - Gaji Tgl 26 (belum masuk dompet)
+ *   (Note: if Sisa Dompet Pribadi is negative, e.g. -500rb, subtracting it automatically adds +500rb
+ *    back to Kas Usaha Murni so business profit stays exact and personal wallet continues negative.)
+ * - Total Kewajiban = Tagihan CC/PayLater Belum Dibayar + Hutang Usaha/Supplier
+ * - Uang Bisnis Baru (Bersih) = Kas Usaha Murni - Total Kewajiban + Total Piutang Pelanggan
+ * - Keuntungan Bulan Ini = Uang Bisnis Baru (Bersih) - Uang Bisnis Sebelumnya
  */
 export function computeBusinessReview(draft: BusinessReviewDraft): BusinessReviewCalc {
   const totalCash = n(draft.totalCash);
-  const salaryIncome = n(draft.salaryIncome);
-  const initialPersonalBalance = n(draft.initialPersonalBalance);
-  const personalExpense = n(draft.personalExpense);
-  const receivables = n(draft.receivables);
-  const businessDebt = n(draft.businessDebt);
-  const ccDue = n(draft.ccDue);
-  const ccAfterCutoff = n(draft.ccAfterCutoff);
+  const remainingPersonalBalance = n(draft.remainingPersonalBalance);
+  const pendingSalary = Math.max(0, n(draft.pendingSalary));
+  const receivables = Math.max(0, n(draft.receivables));
+  const ccDue = Math.max(0, n(draft.ccDue));
+  const businessDebt = Math.max(0, n(draft.businessDebt));
   const priorCapital = n(draft.priorCapital);
 
-  const personalBudgetAvailable = salaryIncome + initialPersonalBalance;
-  const remainingPersonalBalance = Math.max(0, personalBudgetAvailable - personalExpense);
-  const pureBusinessCash = totalCash - remainingPersonalBalance;
-  const totalLiabilities = businessDebt + ccDue + ccAfterCutoff;
-  const netBusinessPosition = pureBusinessCash + receivables - totalLiabilities;
-  const prive = Math.max(0, personalExpense - personalBudgetAvailable);
+  const pureBusinessCash = totalCash - remainingPersonalBalance - pendingSalary;
+  const totalLiabilities = ccDue + businessDebt;
+  const netBusinessPosition = pureBusinessCash - totalLiabilities + receivables;
+  const personalDeficit = remainingPersonalBalance < 0 ? Math.abs(remainingPersonalBalance) : 0;
 
-  const requiredFields = [
-    draft.totalCash,
-    draft.salaryIncome,
-    draft.initialPersonalBalance,
-    draft.personalExpense,
-    draft.receivables,
-    draft.ccDue,
-  ];
-  const missingCount = requiredFields.filter((v) => v === null || !Number.isFinite(v)).length;
-  const isComplete = /^\d{4}-\d{2}$/.test(draft.periodKey) && missingCount === 0;
+  const isComplete =
+    /^\d{4}-\d{2}$/.test(draft.periodKey) &&
+    draft.totalCash !== null &&
+    Number.isFinite(draft.totalCash);
 
   const profit = isComplete
-    ? priorCapital > 0
-      ? netBusinessPosition - priorCapital + prive
+    ? priorCapital !== 0
+      ? netBusinessPosition - priorCapital
       : netBusinessPosition
     : 0;
 
-  const budgetDiff = personalBudgetAvailable - personalExpense;
-  const budgetStatus: BusinessReviewCalc['budgetStatus'] =
-    personalBudgetAvailable === 0 && personalExpense === 0
-      ? 'empty'
-      : budgetDiff < 0
-        ? 'exceeded'
-        : 'surplus';
-
   const checks: ConsistencyCheck[] = [
     {
-      id: 'remaining_lte_cash',
-      label: 'Sisa jatah ≤ total cash',
-      ok: remainingPersonalBalance <= totalCash,
-      actionHint: 'Sisa jatah pribadi melebihi total cash. Cek input Cash/Gaji/Pengeluaran.',
-    },
-    {
-      id: 'capital_or_first',
-      label: 'Modal usaha / bulan pertama',
-      ok: priorCapital > 0 || profit === netBusinessPosition || !isComplete,
-      actionHint: 'Isi Modal Usaha Bulan Lalu (Posisi Bersih bulan lalu) mulai bulan ke-2.',
+      id: 'total_cash_filled',
+      label: 'Total Uang di Semua Tempat terisi',
+      ok: isComplete,
+      actionHint: 'Masukkan jumlah uang riil di semua rekening/e-wallet/tunai.',
     },
     {
       id: 'business_cash_non_neg',
-      label: 'Kas usaha tidak negatif',
-      ok: pureBusinessCash >= 0,
-      actionHint: 'Jatah pribadi yang tersisa lebih besar dari total cash aktual.',
+      label: 'Kas Usaha Murni tidak negatif',
+      ok: !isComplete || pureBusinessCash >= 0,
+      actionHint: 'Sisa Dompet Pribadi + Gaji Tgl 26 melebihi Total Uang aktual. Cek ulang nominal.',
     },
     {
-      id: 'expense_lte_cash',
-      label: 'Pengeluaran ≤ total cash',
-      ok: personalExpense <= totalCash || totalCash === 0 && personalExpense === 0,
-      actionHint: 'Cek ulang nominal Pengeluaran Pribadi atau Total Cash aktual.',
-    },
-    {
-      id: 'liabilities_match',
-      label: 'Total kewajiban = komponen',
-      ok: totalLiabilities === businessDebt + ccDue + ccAfterCutoff,
-      actionHint: 'Penjumlahan Hutang Usaha + CC Jatuh Tempo + Pasca-Cutoff tidak sesuai.',
-    },
-    {
-      id: 'summary_consistency',
-      label: 'Total jatah = gaji + saldo awal',
-      ok: personalBudgetAvailable === salaryIncome + initialPersonalBalance,
-      actionHint: 'Periksa kembali Gaji & Saldo Pribadi Awal.',
+      id: 'net_business_non_neg',
+      label: 'Uang Bisnis Baru tidak negatif',
+      ok: !isComplete || netBusinessPosition >= 0,
+      actionHint: 'Total kewajiban melebihi kas usaha + piutang. Pastikan input CC/Hutang sudah benar.',
     },
   ];
 
@@ -235,25 +194,18 @@ export function computeBusinessReview(draft: BusinessReviewDraft): BusinessRevie
 
   return {
     totalCash,
-    salaryIncome,
-    initialPersonalBalance,
-    personalExpense,
+    remainingPersonalBalance,
+    pendingSalary,
     receivables,
     businessDebt,
     ccDue,
-    ccAfterCutoff,
     priorCapital,
-    personalBudgetAvailable,
-    remainingPersonalBalance,
     pureBusinessCash,
     totalLiabilities,
     netBusinessPosition,
-    prive,
+    personalDeficit,
     profit,
-    budgetDiff,
-    budgetStatus,
     isComplete,
-    missingCount,
     checks,
     allChecksOk,
     readyToClose,
@@ -266,20 +218,20 @@ export function buildClosingRecord(draft: BusinessReviewDraft): BusinessClosingR
     id: `bc_${draft.periodKey.replace('-', '')}`,
     periodKey: draft.periodKey,
     totalCash: c.totalCash,
-    salaryIncome: c.salaryIncome,
-    initialPersonalBalance: c.initialPersonalBalance,
-    personalExpense: c.personalExpense,
-    personalBudgetAvailable: c.personalBudgetAvailable,
+    salaryIncome: c.pendingSalary,
+    initialPersonalBalance: 0,
+    personalExpense: 0,
+    personalBudgetAvailable: c.remainingPersonalBalance + c.pendingSalary,
     remainingPersonalBalance: c.remainingPersonalBalance,
     pureBusinessCash: c.pureBusinessCash,
     receivables: c.receivables,
     businessDebt: c.businessDebt,
     ccDue: c.ccDue,
-    ccAfterCutoff: c.ccAfterCutoff,
+    ccAfterCutoff: 0,
     totalLiabilities: c.totalLiabilities,
     netBusinessPosition: c.netBusinessPosition,
     priorCapital: c.priorCapital,
-    prive: c.prive,
+    prive: c.personalDeficit,
     profit: c.profit,
     closedAt: new Date().toISOString(),
   };
@@ -300,16 +252,41 @@ export function dedupeClosings(records: BusinessClosingRecord[]): BusinessClosin
 export function loadBusinessDraft(fallbackPeriodKey: string): BusinessReviewDraft {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
-    if (!raw) return createEmptyBusinessDraft(fallbackPeriodKey);
-    const p = JSON.parse(raw) as Partial<BusinessReviewDraft>;
-    return {
-      ...createEmptyBusinessDraft(fallbackPeriodKey),
-      ...p,
-      periodKey:
-        typeof p.periodKey === 'string' && /^\d{4}-\d{2}$/.test(p.periodKey)
-          ? p.periodKey
-          : fallbackPeriodKey,
-    };
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<BusinessReviewDraft>;
+      return {
+        ...createEmptyBusinessDraft(fallbackPeriodKey),
+        ...p,
+        periodKey:
+          typeof p.periodKey === 'string' && /^\d{4}-\d{2}$/.test(p.periodKey)
+            ? p.periodKey
+            : fallbackPeriodKey,
+      };
+    }
+
+    // One-time migration from legacy draft v1 if present
+    const legacyRaw = localStorage.getItem(LEGACY_DRAFT_KEY);
+    if (legacyRaw) {
+      const p = JSON.parse(legacyRaw) as Record<string, unknown>;
+      const numOr = (v: unknown, fb: number | null) =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : fb;
+      const ccDueLegacy = (numOr(p.ccDue, 0) ?? 0) + (numOr(p.ccAfterCutoff, 0) ?? 0);
+      return {
+        periodKey:
+          typeof p.periodKey === 'string' && /^\d{4}-\d{2}$/.test(p.periodKey)
+            ? p.periodKey
+            : fallbackPeriodKey,
+        totalCash: numOr(p.totalCash, null),
+        remainingPersonalBalance: 0,
+        pendingSalary: 0,
+        receivables: numOr(p.receivables, 0),
+        ccDue: ccDueLegacy,
+        businessDebt: numOr(p.businessDebt, 0),
+        priorCapital: numOr(p.priorCapital, 0),
+      };
+    }
+
+    return createEmptyBusinessDraft(fallbackPeriodKey);
   } catch {
     return createEmptyBusinessDraft(fallbackPeriodKey);
   }
@@ -318,6 +295,32 @@ export function loadBusinessDraft(fallbackPeriodKey: string): BusinessReviewDraf
 export function saveBusinessDraft(draft: BusinessReviewDraft) {
   try {
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadBusinessReviewSettings(): BusinessReviewSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { businessWalletId: '', personalWalletId: '', lastSalaryAmount: 5_500_000 };
+    const p = JSON.parse(raw) as Partial<BusinessReviewSettings>;
+    return {
+      businessWalletId: typeof p.businessWalletId === 'string' ? p.businessWalletId : '',
+      personalWalletId: typeof p.personalWalletId === 'string' ? p.personalWalletId : '',
+      lastSalaryAmount:
+        typeof p.lastSalaryAmount === 'number' && Number.isFinite(p.lastSalaryAmount) && p.lastSalaryAmount >= 0
+          ? Math.round(p.lastSalaryAmount)
+          : 5_500_000,
+    };
+  } catch {
+    return { businessWalletId: '', personalWalletId: '', lastSalaryAmount: 5_500_000 };
+  }
+}
+
+export function saveBusinessReviewSettings(settings: BusinessReviewSettings) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
     // ignore storage errors
   }
