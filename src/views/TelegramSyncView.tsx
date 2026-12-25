@@ -23,7 +23,6 @@ import {
   pushStateToSupabase,
   signInSupabase,
   signOutSupabase,
-  signUpSupabase,
 } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { computeWeeklySpending } from '../utils/financeCalc';
@@ -181,31 +180,34 @@ const CONFIG = {
     setSyncBusy(false);
   };
 
-  const handleAuthAction = async (mode: 'signin' | 'signup') => {
+  const handleSignIn = async () => {
     if (!authInputEmail.trim() || !authInputPassword) {
       setAuthFeedback({ ok: false, text: 'Isi email dan password Supabase terlebih dahulu.' });
       return;
     }
     setAuthBusy(true);
     setAuthFeedback(null);
-    const res =
-      mode === 'signin'
-        ? await signInSupabase(integration, authInputEmail, authInputPassword)
-        : await signUpSupabase(integration, authInputEmail, authInputPassword);
+    const res = await signInSupabase(integration, authInputEmail, authInputPassword);
     setAuthFeedback({ ok: res.ok, text: res.message });
     setSyncStatus(res.message);
+    setAuthInputPassword('');
     if (res.ok && res.session?.user) {
-      updateIntegration({ supabaseUserId: res.session.user.id });
-      setAuthInputPassword('');
+      updateIntegration({ supabaseUserId: res.session.user.id, syncEnabled: true });
     }
     setAuthBusy(false);
   };
 
   const handleSignOut = async () => {
+    if (hasPendingOfflineOps()) {
+      const ok = window.confirm(
+        'Masih ada perubahan offline yang belum terkirim ke Supabase. Tetap keluar dari akun?'
+      );
+      if (!ok) return;
+    }
     setAuthBusy(true);
     const res = await signOutSupabase(integration);
     if (res.ok) {
-      updateIntegration({ syncEnabled: false });
+      updateIntegration({ syncEnabled: false, syncedForUserId: undefined });
       setAuthFeedback(null);
     } else {
       setAuthFeedback({ ok: false, text: res.message });
@@ -395,18 +397,10 @@ const CONFIG = {
                   <button
                     type="button"
                     disabled={authBusy}
-                    onClick={() => handleAuthAction('signin')}
+                    onClick={() => handleSignIn()}
                     className="h-8 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs hover:bg-blue-700 disabled:opacity-50"
                   >
                     {authBusy ? 'Memproses...' : 'Masuk'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={authBusy}
-                    onClick={() => handleAuthAction('signup')}
-                    className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 shadow-2xs hover:bg-zinc-50 disabled:opacity-50"
-                  >
-                    Daftar Akun Baru
                   </button>
                 </div>
                 {authFeedback && (

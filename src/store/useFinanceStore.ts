@@ -31,6 +31,7 @@ import {
   triggerBrowserNotification,
   upsertRemoteEntity,
   type RealtimeConnectionStatus,
+  type SyncBundle,
   type SyncEntityMap,
   type SyncTable,
 } from '../services/supabaseSync';
@@ -142,8 +143,14 @@ interface FinanceStore {
   realtimeStatus: RealtimeConnectionStatus;
   realtimeMessage: string | null;
   authEmail: string | null;
+  authReady: boolean;
+  pendingSyncConflict: { userId: string; remote: Partial<SyncBundle> } | null;
+  syncReconnectNonce: number;
   setRealtimeState: (status: RealtimeConnectionStatus, message?: string | null) => void;
   setAuthEmail: (email: string | null) => void;
+  setAuthReady: (ready: boolean) => void;
+  setPendingSyncConflict: (conflict: { userId: string; remote: Partial<SyncBundle> } | null) => void;
+  bumpSyncReconnect: () => void;
   applyRemoteUpsert: <T extends SyncTable>(table: T, record: SyncEntityMap[T]) => void;
   applyRemoteDelete: (table: SyncTable, id: string) => void;
 
@@ -186,7 +193,7 @@ const DEFAULT_INTEGRATION: IntegrationConfig = {
   supabaseUrl: envSupabaseUrl,
   supabaseAnonKey: envSupabaseAnon,
   supabaseUserId: '',
-  syncEnabled: false,
+  syncEnabled: Boolean(envSupabaseUrl && envSupabaseAnon),
   telegramBotToken: '',
   telegramChatId: '',
   telegramWebhookUrl: '',
@@ -305,6 +312,9 @@ export const useFinanceStore = create<FinanceStore>()(
       realtimeStatus: 'idle',
       realtimeMessage: null,
       authEmail: null,
+      authReady: false,
+      pendingSyncConflict: null,
+      syncReconnectNonce: 0,
 
       activeTab: 'dashboard',
       selectedMonth: getCurrentMonthKey(),
@@ -763,6 +773,12 @@ export const useFinanceStore = create<FinanceStore>()(
 
       setAuthEmail: (authEmail) => set({ authEmail }),
 
+      setAuthReady: (authReady) => set({ authReady }),
+
+      setPendingSyncConflict: (pendingSyncConflict) => set({ pendingSyncConflict }),
+
+      bumpSyncReconnect: () => set((s) => ({ syncReconnectNonce: s.syncReconnectNonce + 1 })),
+
       applyRemoteUpsert: (table, record) =>
         set((s) => {
           const nextLastSync = new Date().toISOString();
@@ -821,9 +837,11 @@ export const useFinanceStore = create<FinanceStore>()(
               a.id !== 'alert_init_food' &&
               (!a.budgetId || validBudgetIds.has(a.budgetId))
           );
+          const nextCategories =
+            data.categories && data.categories.length > 0 ? data.categories : s.categories;
           return {
             wallets: data.wallets ?? s.wallets,
-            categories: data.categories ?? s.categories,
+            categories: nextCategories.length > 0 ? nextCategories : DEFAULT_CATEGORIES,
             transactions: data.transactions ?? s.transactions,
             budgets: nextBudgets,
             reminders: data.reminders ?? s.reminders,

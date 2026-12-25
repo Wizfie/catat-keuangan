@@ -113,6 +113,8 @@ export interface IntegrationConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
   supabaseUserId: string;
+  /** User UUID that has already completed initial sync reconciliation on this browser. */
+  syncedForUserId?: string;
   syncEnabled: boolean;
   lastSyncedAt?: string;
   telegramBotToken: string;

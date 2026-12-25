@@ -1,6 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
 import type { IntegrationConfig } from '../types/finance';
-import { getSupabaseSession } from './supabaseSync';
+import { getSharedSupabaseClient, getSupabaseSession } from './supabaseSync';
 
 export interface ReceiptAiResponse {
   ok: true;
@@ -59,9 +58,8 @@ async function resolveAuthAndEndpoint(integration?: IntegrationConfig): Promise<
   // Standalone entry point (e.g. /thermal.html)
   const cfg = readFallbackSupabaseConfig();
   if (!cfg) return null;
-  const client = createClient(cfg.url, cfg.anon, {
-    auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  const client = getSharedSupabaseClient({ supabaseUrl: cfg.url, supabaseAnonKey: cfg.anon });
+  if (!client) return null;
   const { data } = await client.auth.getSession();
   const accessToken = data.session?.access_token;
   if (!accessToken) return null;

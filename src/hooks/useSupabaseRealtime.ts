@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import {
+  clearQueuedUpsertsAfterFullPush,
   flushOfflineQueue,
   getOfflineQueueCount,
   hasPendingOfflineOps,
@@ -7,20 +8,25 @@ import {
 import {
   getSupabaseClient,
   pullStateFromSupabase,
+  pushStateToSupabase,
   subscribeToRealtimeChanges,
 } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
+import { decideInitialSyncStrategy } from '../utils/syncReconcile';
 
 /**
- * Keeps Supabase Auth session state, offline queue flush, initial pull,
- * and Realtime postgres_changes subscriptions synchronized with the local-first store.
+ * Keeps Supabase Auth session state, offline queue flush, safe initial reconciliation,
+ * and Realtime postgres_changes subscriptions synchronized automatically on app open & login.
  */
 export function useSupabaseRealtime() {
   const supabaseUrl = useFinanceStore((s) => s.integration.supabaseUrl);
   const supabaseAnonKey = useFinanceStore((s) => s.integration.supabaseAnonKey);
   const syncEnabled = useFinanceStore((s) => s.integration.syncEnabled);
+  const syncReconnectNonce = useFinanceStore((s) => s.syncReconnectNonce);
   const setRealtimeState = useFinanceStore((s) => s.setRealtimeState);
   const setAuthEmail = useFinanceStore((s) => s.setAuthEmail);
+  const setAuthReady = useFinanceStore((s) => s.setAuthReady);
+  const setPendingSyncConflict = useFinanceStore((s) => s.setPendingSyncConflict);
   const updateIntegration = useFinanceStore((s) => s.updateIntegration);
   const replaceAllData = useFinanceStore((s) => s.replaceAllData);
   const applyRemoteUpsert = useFinanceStore((s) => s.applyRemoteUpsert);
@@ -32,7 +38,9 @@ export function useSupabaseRealtime() {
 
     if (!client) {
       setAuthEmail(null);
+      setPendingSyncConflict(null);
       setRealtimeState('idle', null);
+      setAuthReady(true);
       return;
     }
 
@@ -58,11 +66,27 @@ export function useSupabaseRealtime() {
       };
     };
 
+    const startRealtimeSubscription = (userId: string) => {
+      unsubscribeRealtime = subscribeToRealtimeChanges(
+        useFinanceStore.getState().integration,
+        userId,
+        {
+          onUpsert: (table, record) => applyRemoteUpsert(table, record),
+          onDelete: (table, id) => applyRemoteDelete(table, id),
+          onStatusChange: (status, message) => {
+            if (!cancelled) setRealtimeState(status, message ?? null);
+          },
+        }
+      );
+    };
+
     const connectForUser = async (userId: string, email: string | null) => {
       if (cancelled) return;
       currentUserId = userId;
       setAuthEmail(email);
-      if (useFinanceStore.getState().integration.supabaseUserId !== userId) {
+
+      const curIntegration = useFinanceStore.getState().integration;
+      if (curIntegration.supabaseUserId !== userId) {
         updateIntegration({ supabaseUserId: userId });
       }
 
@@ -76,7 +100,7 @@ export function useSupabaseRealtime() {
 
       const latestConfig = useFinanceStore.getState().integration;
 
-      // Always flush queued offline mutations BEFORE pulling, so local offline data is NEVER overwritten!
+      // 1) Always flush queued offline mutations BEFORE pulling, so local offline edits are NEVER overwritten!
       if (hasPendingOfflineOps()) {
         const pending = getOfflineQueueCount();
         setRealtimeState('syncing', `Mengirim ${pending} perubahan offline...`);
@@ -92,7 +116,8 @@ export function useSupabaseRealtime() {
         updateIntegration({ lastSyncedAt: new Date().toISOString() });
       }
 
-      setRealtimeState('syncing', 'Menarik data terbaru...');
+      // 2) Pull remote snapshot & reconcile safely against local data
+      setRealtimeState('syncing', 'Memeriksa sinkronisasi cloud...');
       const pull = await pullStateFromSupabase(useFinanceStore.getState().integration);
       if (cancelled) return;
 
@@ -101,22 +126,56 @@ export function useSupabaseRealtime() {
         return;
       }
 
-      if (pull.hasRemoteData && pull.data) {
-        replaceAllData(pull.data);
-        updateIntegration({ lastSyncedAt: new Date().toISOString() });
+      const freshIntegration = useFinanceStore.getState().integration;
+      const alreadySyncedForThisUser =
+        freshIntegration.syncedForUserId === userId && Boolean(freshIntegration.lastSyncedAt);
+
+      const decision = decideInitialSyncStrategy(
+        getBundle(),
+        pull.data,
+        alreadySyncedForThisUser
+      );
+
+      if (decision === 'ask_conflict' && pull.data) {
+        // NEVER overwrite local setup data silently — let the user pick Merge / Local / Cloud!
+        setPendingSyncConflict({ userId, remote: pull.data });
+        setRealtimeState('idle', 'Data lokal & cloud sama-sama berisi data. Pilih cara sinkronisasi.');
+        return;
       }
 
-      unsubscribeRealtime = subscribeToRealtimeChanges(
-        useFinanceStore.getState().integration,
-        userId,
-        {
-          onUpsert: (table, record) => applyRemoteUpsert(table, record),
-          onDelete: (table, id) => applyRemoteDelete(table, id),
-          onStatusChange: (status, message) => {
-            if (!cancelled) setRealtimeState(status, message ?? null);
-          },
+      setPendingSyncConflict(null);
+
+      if (decision === 'auto_push_local') {
+        setRealtimeState('syncing', 'Mengunggah data setup lokal ke Supabase...');
+        const pushRes = await pushStateToSupabase(
+          useFinanceStore.getState().integration,
+          getBundle()
+        );
+        if (cancelled) return;
+        if (!pushRes.ok) {
+          setRealtimeState('error', pushRes.message);
+          return;
         }
-      );
+        clearQueuedUpsertsAfterFullPush();
+        updateIntegration({
+          syncedForUserId: userId,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      } else if (decision === 'auto_pull_remote' && pull.data) {
+        replaceAllData(pull.data);
+        updateIntegration({
+          syncedForUserId: userId,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      } else {
+        // noop_live: both local & cloud are fresh
+        updateIntegration({
+          syncedForUserId: userId,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+
+      startRealtimeSubscription(userId);
     };
 
     const handleOnline = () => {
@@ -142,8 +201,9 @@ export function useSupabaseRealtime() {
 
     const { data: authSub } = client.auth.onAuthStateChange((event, session) => {
       if (cancelled) return;
+      setAuthReady(true);
       if (session?.user) {
-        const key = `${session.user.id}:${syncEnabled}`;
+        const key = `${session.user.id}:${syncEnabled}:${syncReconnectNonce}`;
         if (event === 'TOKEN_REFRESHED' && activeUserKey === key) {
           void client.realtime.setAuth(session.access_token);
           return;
@@ -156,8 +216,14 @@ export function useSupabaseRealtime() {
         currentUserId = '';
         teardownRealtime();
         setAuthEmail(null);
+        setPendingSyncConflict(null);
         setRealtimeState('idle', null);
       }
+    });
+
+    // Safety fallback so authReady always resolves promptly even if storage is empty
+    void client.auth.getSession().finally(() => {
+      if (!cancelled) setAuthReady(true);
     });
 
     return () => {
@@ -171,8 +237,11 @@ export function useSupabaseRealtime() {
     supabaseUrl,
     supabaseAnonKey,
     syncEnabled,
+    syncReconnectNonce,
     setRealtimeState,
     setAuthEmail,
+    setAuthReady,
+    setPendingSyncConflict,
     updateIntegration,
     replaceAllData,
     applyRemoteUpsert,

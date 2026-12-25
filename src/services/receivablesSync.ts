@@ -1,5 +1,6 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getTodayDateStr } from '../utils/format';
+import { getSharedSupabaseClient, readPersistedSupabaseConfig } from './supabaseSync';
 
 export type ReceivableKind = 'personal' | 'business';
 export type ReceivableStatus = 'open' | 'partial' | 'settled';
@@ -31,45 +32,8 @@ export interface ReceivableItem {
 
 const STORAGE_KEY = 'dompetku_receivables_v1';
 
-const ENV_URL =
-  typeof import.meta !== 'undefined'
-    ? ((import.meta.env?.VITE_SUPABASE_URL as string | undefined) ?? '').trim()
-    : '';
-const ENV_ANON =
-  typeof import.meta !== 'undefined'
-    ? ((import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '').trim()
-    : '';
-
-let cached: { key: string; client: SupabaseClient } | null = null;
-
-function readSupabaseConfig(): { url: string; anon: string } | null {
-  if (ENV_URL && ENV_ANON) return { url: ENV_URL, anon: ENV_ANON };
-  try {
-    const raw = localStorage.getItem('dompetku_local_v1');
-    if (raw) {
-      const parsed = JSON.parse(raw) as {
-        state?: { integration?: { supabaseUrl?: string; supabaseAnonKey?: string } };
-      };
-      const url = (parsed?.state?.integration?.supabaseUrl ?? '').trim();
-      const anon = (parsed?.state?.integration?.supabaseAnonKey ?? '').trim();
-      if (url && anon) return { url, anon };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return null;
-}
-
 function getClient(): SupabaseClient | null {
-  const cfg = readSupabaseConfig();
-  if (!cfg) return null;
-  const key = `${cfg.url}::${cfg.anon}`;
-  if (cached && cached.key === key) return cached.client;
-  const client = createClient(cfg.url, cfg.anon, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
-  });
-  cached = { key, client };
-  return client;
+  return getSharedSupabaseClient();
 }
 
 export function computeReceivableStatus(amount: number, paidAmount: number): ReceivableStatus {
@@ -299,7 +263,7 @@ export async function sendReceivablesTelegramAlert(receivableId?: string): Promi
   ok: boolean;
   message: string;
 }> {
-  const cfg = readSupabaseConfig();
+  const cfg = readPersistedSupabaseConfig();
   const client = getClient();
   if (!cfg || !client) {
     return { ok: false, message: 'Konfigurasi Supabase belum tersedia.' };

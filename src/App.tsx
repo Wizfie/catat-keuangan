@@ -21,8 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { AuthGate } from './components/AuthGate';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { QuickEntryPanel } from './components/QuickEntryPanel';
+import { SyncConflictModal } from './components/SyncConflictModal';
 import { TransactionDetailCard } from './components/TransactionDetailCard';
 import { InfoTooltip } from './components/InfoTooltip';
 import { useSupabaseRealtime } from './hooks/useSupabaseRealtime';
@@ -87,6 +89,9 @@ export default function App() {
     reminders,
     alerts,
     integration,
+    authEmail,
+    authReady,
+    pendingSyncConflict,
     realtimeStatus,
     realtimeMessage,
     markAllAlertsRead,
@@ -103,6 +108,8 @@ export default function App() {
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(() => Number(selectedMonth.slice(0, 4)) || new Date().getFullYear());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [dismissedLoginBanner, setDismissedLoginBanner] = useState(false);
+  const hasSupabaseConfig = Boolean(integration.supabaseUrl.trim() && integration.supabaseAnonKey.trim());
 
   useEffect(() => {
     const root = document.documentElement;
@@ -196,6 +203,25 @@ export default function App() {
   };
 
   const isThermalMode = activeTab === 'thermal' || activeTab === 'business';
+  const isOfflineAuthenticatedDevice =
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false &&
+    Boolean(integration.syncedForUserId);
+
+  if (hasSupabaseConfig && !authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-zinc-500">
+        <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs font-medium shadow-2xs">
+          <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+          Memeriksa sesi akun...
+        </div>
+      </div>
+    );
+  }
+
+  if (hasSupabaseConfig && !authEmail && !isOfflineAuthenticatedDevice) {
+    return <AuthGate />;
+  }
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-950">
@@ -347,45 +373,57 @@ export default function App() {
 
             {/* Right Controls */}
             <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-              {integration.syncEnabled && (
+              {hasSupabaseConfig && (
                 <button
                   type="button"
                   onClick={() => setActiveTab('telegram')}
                   title={
-                    realtimeMessage ||
-                    (realtimeStatus === 'live'
-                      ? 'Supabase Realtime Live'
-                      : realtimeStatus === 'error'
-                        ? 'Realtime bermasalah'
-                        : 'Status sinkronisasi cloud')
+                    !authEmail
+                      ? 'Belum login akun Supabase — klik untuk masuk agar data tersinkron'
+                      : pendingSyncConflict
+                        ? 'Konflik sinkronisasi awal — klik untuk memilih'
+                        : realtimeMessage ||
+                          (realtimeStatus === 'live'
+                            ? `Supabase Realtime Live (${authEmail})`
+                            : realtimeStatus === 'error'
+                              ? 'Sinkronisasi bermasalah'
+                              : 'Status sinkronisasi cloud')
                   }
-                  className={`hidden h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition sm:inline-flex ${
-                    realtimeStatus === 'live'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : realtimeStatus === 'error'
-                        ? 'border-rose-200 bg-rose-50 text-rose-700'
-                        : 'border-zinc-200 bg-white text-zinc-600'
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
+                    !authEmail || pendingSyncConflict
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : realtimeStatus === 'live'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : realtimeStatus === 'error'
+                          ? 'border-rose-200 bg-rose-50 text-rose-700'
+                          : 'border-zinc-200 bg-white text-zinc-600'
                   }`}
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      realtimeStatus === 'live'
-                        ? 'bg-emerald-500'
-                        : realtimeStatus === 'error'
-                          ? 'bg-rose-500'
-                          : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
-                            ? 'bg-blue-500 animate-pulse'
-                            : 'bg-zinc-400'
+                      !authEmail || pendingSyncConflict
+                        ? 'bg-amber-500 animate-pulse'
+                        : realtimeStatus === 'live'
+                          ? 'bg-emerald-500'
+                          : realtimeStatus === 'error'
+                            ? 'bg-rose-500'
+                            : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
+                              ? 'bg-blue-500 animate-pulse'
+                              : 'bg-zinc-400'
                     }`}
                   />
                   <span>
-                    {realtimeStatus === 'live'
-                      ? 'Live'
-                      : realtimeStatus === 'error'
-                        ? 'Sync Err'
-                        : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
-                          ? 'Sync...'
-                          : 'Cloud'}
+                    {!authEmail
+                      ? 'Belum Login'
+                      : pendingSyncConflict
+                        ? 'Pilih Sync'
+                        : realtimeStatus === 'live'
+                          ? 'Live'
+                          : realtimeStatus === 'error'
+                            ? 'Sync Err'
+                            : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
+                              ? 'Sync...'
+                              : 'Lokal'}
                   </span>
                 </button>
               )}
@@ -485,6 +523,37 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {/* Unauthenticated Local-Mode Notice (prevents Cloudflare OTP vs Supabase Auth confusion) */}
+        {hasSupabaseConfig && !authEmail && !dismissedLoginBanner && activeTab !== 'telegram' && (
+          <div className="border-b border-amber-200 bg-amber-50/70">
+            <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-2 text-xs text-amber-900 sm:px-5">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle size={14} className="shrink-0 text-amber-600" />
+                <span className="truncate">
+                  Mode lokal — belum login akun Supabase. Login agar data tersinkron otomatis ke cloud.
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('telegram')}
+                  className="h-7 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                >
+                  Masuk Akun
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedLoginBanner(true)}
+                  className="rounded-md p-1 text-amber-700/70 hover:bg-amber-100 hover:text-amber-900"
+                  aria-label="Tutup pemberitahuan"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Body Layout */}
         {isDesktop ? (
@@ -866,6 +935,9 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* First-Sync Conflict Resolution Modal (prevents silent overwrite of local setup data) */}
+        <SyncConflictModal />
     </div>
   );
 }

@@ -4,11 +4,47 @@ import type { Budget, Category, IntegrationConfig, Reminder, Transaction, Wallet
 export type SyncTable = 'wallets' | 'categories' | 'transactions' | 'budgets' | 'reminders';
 export type RealtimeConnectionStatus = 'idle' | 'connecting' | 'live' | 'syncing' | 'error';
 
+const ENV_SUPABASE_URL =
+  typeof import.meta !== 'undefined'
+    ? ((import.meta.env?.VITE_SUPABASE_URL as string | undefined) ?? '').trim()
+    : '';
+const ENV_SUPABASE_ANON =
+  typeof import.meta !== 'undefined'
+    ? ((import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '').trim()
+    : '';
+
 let cachedClient: { key: string; client: SupabaseClient } | null = null;
 
-export function getSupabaseClient(config: IntegrationConfig): SupabaseClient | null {
-  const url = config.supabaseUrl.trim();
-  const anon = config.supabaseAnonKey.trim();
+export function readPersistedSupabaseConfig(): { url: string; anon: string } | null {
+  if (ENV_SUPABASE_URL && ENV_SUPABASE_ANON) {
+    return { url: ENV_SUPABASE_URL, anon: ENV_SUPABASE_ANON };
+  }
+  try {
+    const raw = localStorage.getItem('dompetku_local_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        state?: { integration?: { supabaseUrl?: string; supabaseAnonKey?: string } };
+      };
+      const url = (parsed?.state?.integration?.supabaseUrl ?? '').trim();
+      const anon = (parsed?.state?.integration?.supabaseAnonKey ?? '').trim();
+      if (url && anon) return { url, anon };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+/**
+ * Shared singleton SupabaseClient across the entire application so Auth sessions,
+ * token refresh, and Realtime share one GoTrueClient instance.
+ */
+export function getSharedSupabaseClient(
+  config?: Partial<Pick<IntegrationConfig, 'supabaseUrl' | 'supabaseAnonKey'>>
+): SupabaseClient | null {
+  const fallback = readPersistedSupabaseConfig();
+  const url = (config?.supabaseUrl || fallback?.url || '').trim();
+  const anon = (config?.supabaseAnonKey || fallback?.anon || '').trim();
   if (!url || !anon) return null;
 
   const cacheKey = `${url}::${anon}`;
@@ -28,6 +64,10 @@ export function getSupabaseClient(config: IntegrationConfig): SupabaseClient | n
   });
   cachedClient = { key: cacheKey, client };
   return client;
+}
+
+export function getSupabaseClient(config: IntegrationConfig): SupabaseClient | null {
+  return getSharedSupabaseClient(config);
 }
 
 export interface SyncBundle {
@@ -262,16 +302,39 @@ export async function signInSupabase(
   config: IntegrationConfig,
   email: string,
   password: string
-): Promise<{ ok: boolean; session?: Session; message: string }> {
+): Promise<{ ok: boolean; session?: Session; rateLimited?: boolean; message: string }> {
   const client = getSupabaseClient(config);
-  if (!client) return { ok: false, message: 'URL atau Publishable/Anon Key Supabase belum diisi.' };
+  if (!client) return { ok: false, message: 'Konfigurasi Supabase belum tersedia.' };
+
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { ok: false, message: 'Format email tidak valid.' };
+  }
+  if (!password || password.length < 6) {
+    return { ok: false, message: 'Email atau password salah.' };
+  }
 
   const { data, error } = await client.auth.signInWithPassword({
-    email: email.trim(),
+    email: cleanEmail,
     password,
   });
   if (error || !data.session) {
-    return { ok: false, message: error?.message || 'Gagal login ke Supabase.' };
+    const raw = (error?.message ?? '').toLowerCase();
+    if (error?.status === 429 || raw.includes('rate limit') || raw.includes('too many')) {
+      return {
+        ok: false,
+        rateLimited: true,
+        message: 'Terlalu banyak percobaan login. Tunggu sebentar lalu coba lagi.',
+      };
+    }
+    if (raw.includes('email not confirmed')) {
+      return {
+        ok: false,
+        message: 'Email belum diverifikasi. Periksa inbox atau konfirmasi akun di Supabase Dashboard.',
+      };
+    }
+    // Generic message to prevent account enumeration
+    return { ok: false, message: 'Email atau password salah.' };
   }
   return { ok: true, session: data.session, message: `Berhasil masuk sebagai ${data.session.user.email}.` };
 }
