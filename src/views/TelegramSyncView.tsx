@@ -207,7 +207,7 @@ const CONFIG = {
     setAuthBusy(true);
     const res = await signOutSupabase(integration);
     if (res.ok) {
-      updateIntegration({ syncEnabled: false, syncedForUserId: undefined });
+      updateIntegration({ syncedForUserId: undefined });
       setAuthFeedback(null);
     } else {
       setAuthFeedback({ ok: false, text: res.message });
@@ -417,22 +417,6 @@ const CONFIG = {
               </>
             )}
           </div>
-
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-xs">
-            <div className="min-w-0">
-              <p className="font-medium text-zinc-900">Aktifkan Auto-Sync Realtime</p>
-              <p className="text-[11px] text-zinc-500">
-                Setiap perubahan lokal otomatis dikirim ke Supabase & perubahan dari Bot/HP langsung masuk live.
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              disabled={!authEmail && !integration.syncEnabled}
-              checked={integration.syncEnabled}
-              onChange={(e) => updateIntegration({ syncEnabled: e.target.checked })}
-              className="h-4 w-4 shrink-0 rounded border-zinc-300 text-blue-600 focus:ring-blue-600 disabled:opacity-40"
-            />
-          </label>
 
           {realtimeMessage && (
             <div

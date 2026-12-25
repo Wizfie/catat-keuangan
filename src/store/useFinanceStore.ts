@@ -914,11 +914,15 @@ export const useFinanceStore = create<FinanceStore>()(
           'thermal',
           'business',
         ];
+        const resolvedSupabaseUrl = p.integration?.supabaseUrl || envSupabaseUrl;
+        const resolvedSupabaseAnon = p.integration?.supabaseAnonKey || envSupabaseAnon;
         const mergedIntegration = {
           ...current.integration,
           ...(p.integration ?? {}),
-          supabaseUrl: p.integration?.supabaseUrl || envSupabaseUrl,
-          supabaseAnonKey: p.integration?.supabaseAnonKey || envSupabaseAnon,
+          supabaseUrl: resolvedSupabaseUrl,
+          supabaseAnonKey: resolvedSupabaseAnon,
+          // Always keep auto-sync enabled whenever Supabase credentials are configured
+          syncEnabled: Boolean(resolvedSupabaseUrl && resolvedSupabaseAnon),
         };
         const mergedCutoff =
           typeof p.monthCutoffDay === 'number' ? clampCutoffDay(p.monthCutoffDay) : current.monthCutoffDay;
