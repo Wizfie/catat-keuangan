@@ -1,21 +1,30 @@
 import { Pencil, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+interface SwipeSecondaryAction {
+  label: string;
+  icon?: ReactNode;
+  onClick: () => void;
+  /** Tailwind bg classes for the revealed swipe button (default: bg-blue-600 active:bg-blue-700) */
+  className?: string;
+}
+
 interface SwipeableRowProps {
-  /** Enables swipe-left & long-press delete gestures (typically true in Mobile View). */
+  /** Enables swipe-left & long-press gestures (typically true in Mobile View). */
   enabled: boolean;
   /** Label shown in the long-press confirmation sheet (e.g. transaction or wallet name). */
   itemLabel: string;
   onDelete: () => void;
   onEdit?: () => void;
   onTap?: () => void;
+  secondaryAction?: SwipeSecondaryAction;
   className?: string;
   roundedClass?: string;
   children: ReactNode;
 }
 
-const REVEAL_WIDTH = 84;
-const FULL_SWIPE_DELETE = 160;
+const BUTTON_WIDTH = 76;
+const FULL_SWIPE_DELETE = 180;
 const LONG_PRESS_MS = 480;
 
 export function SwipeableRow({
@@ -24,10 +33,13 @@ export function SwipeableRow({
   onDelete,
   onEdit,
   onTap,
+  secondaryAction,
   className = '',
   roundedClass = 'rounded-xl',
   children,
 }: SwipeableRowProps) {
+  const revealWidth = secondaryAction ? BUTTON_WIDTH * 2 : 84;
+  const maxSlide = secondaryAction ? BUTTON_WIDTH * 2 + 56 : 190;
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [pressModalOpen, setPressModalOpen] = useState(false);
@@ -106,8 +118,7 @@ export function SwipeableRow({
     if (directionLock.current === 'horizontal') {
       didGesture.current = true;
       const raw = baseOffset.current + dx;
-      // Allow sliding left up to -190px, clamp right to 0
-      const clamped = Math.max(-190, Math.min(0, raw));
+      const clamped = Math.max(-maxSlide, Math.min(0, raw));
       setOffsetX(clamped);
     }
   };
@@ -117,7 +128,7 @@ export function SwipeableRow({
     if (!dragging) return;
     setDragging(false);
 
-    if (offsetX <= -FULL_SWIPE_DELETE) {
+    if (!secondaryAction && offsetX <= -FULL_SWIPE_DELETE) {
       setOffsetX(0);
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate(14);
@@ -126,8 +137,8 @@ export function SwipeableRow({
       return;
     }
 
-    if (offsetX <= -REVEAL_WIDTH / 2) {
-      setOffsetX(-REVEAL_WIDTH);
+    if (offsetX <= -revealWidth / 2) {
+      setOffsetX(-revealWidth);
     } else {
       setOffsetX(0);
     }
@@ -148,8 +159,25 @@ export function SwipeableRow({
   return (
     <>
       <div className={`relative overflow-hidden select-none ${roundedClass} ${className}`}>
-        {/* Revealed Delete Action Behind Row */}
+        {/* Revealed Actions Behind Row */}
         <div className="absolute inset-y-0 right-0 flex items-stretch">
+          {secondaryAction && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOffsetX(0);
+                secondaryAction.onClick();
+              }}
+              className={`flex w-[76px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-white transition ${
+                secondaryAction.className ?? 'bg-blue-600 active:bg-blue-700'
+              }`}
+              aria-label={`${secondaryAction.label} ${itemLabel}`}
+            >
+              {secondaryAction.icon}
+              <span>{secondaryAction.label}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -157,7 +185,7 @@ export function SwipeableRow({
               setOffsetX(0);
               onDelete();
             }}
-            className="flex w-[84px] flex-col items-center justify-center gap-1 bg-rose-600 text-[11px] font-medium text-white transition active:bg-rose-700"
+            className={`flex ${secondaryAction ? 'w-[76px]' : 'w-[84px]'} flex-col items-center justify-center gap-1 bg-rose-600 text-[11px] font-medium text-white transition active:bg-rose-700`}
             aria-label={`Hapus ${itemLabel}`}
           >
             <Trash2 size={15} />
@@ -220,6 +248,19 @@ export function SwipeableRow({
                 <X size={14} />
               </button>
             </div>
+
+            {secondaryAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPressModalOpen(false);
+                  secondaryAction.onClick();
+                }}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700"
+              >
+                {secondaryAction.icon} {secondaryAction.label}
+              </button>
+            )}
 
             {onEdit && (
               <button
