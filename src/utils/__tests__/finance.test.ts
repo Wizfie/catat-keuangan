@@ -6,6 +6,8 @@ import {
   computeMonthlySummary,
   computeNetWorth,
   computeWeeklySpending,
+  pickDefaultWallet,
+  sortWalletsForSelect,
 } from '../financeCalc';
 import {
   formatExpressionForDisplay,
@@ -470,5 +472,48 @@ describe('Asset Checklist Toggle, Negative Balance & Rekap Usaha', () => {
     expect(c2.personalDeficit).toBe(500_000);
     expect(c2.profit).toBe(2_000_000);
     expect(c2.readyToClose).toBe(true);
+  });
+
+  it('prioritizes Cash/Tunai wallet over Investment as default and in dropdown ordering', () => {
+    const iso = '2026-12-27T00:00:00Z';
+    const wallets = [
+      {
+        id: 'w_inv',
+        name: 'Bibit Reksadana',
+        kind: 'asset' as const,
+        subType: 'investment' as const,
+        balance: 50_000_000,
+        includeInNetWorth: false,
+        color: '#8b5cf6',
+        icon: 'TrendingUp',
+        createdAt: iso,
+        updatedAt: iso,
+      },
+      {
+        id: 'w_biz',
+        name: 'BUSSINES',
+        kind: 'asset' as const,
+        subType: 'bank' as const,
+        balance: 15_000_000,
+        color: '#2563eb',
+        icon: 'Landmark',
+        createdAt: iso,
+        updatedAt: iso,
+      },
+      {
+        id: 'w_cash',
+        name: 'Dompet Tunai',
+        kind: 'asset' as const,
+        subType: 'cash' as const,
+        balance: 2_500_000,
+        color: '#10b981',
+        icon: 'Banknote',
+        createdAt: iso,
+        updatedAt: iso,
+      },
+    ];
+
+    expect(pickDefaultWallet(wallets)?.id).toBe('w_cash');
+    expect(sortWalletsForSelect(wallets).map((w) => w.id)).toEqual(['w_cash', 'w_biz', 'w_inv']);
   });
 });

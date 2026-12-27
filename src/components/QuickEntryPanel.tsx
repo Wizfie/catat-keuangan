@@ -10,11 +10,11 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFinanceStore } from '../store/useFinanceStore';
 import type { ReceiptItem, TransactionType } from '../types/finance';
 import { evaluateNumericExpression } from '../utils/calculator';
-import { computeBudgetStatuses } from '../utils/financeCalc';
+import { computeBudgetStatuses, pickDefaultWallet, sortWalletsForSelect } from '../utils/financeCalc';
 import { formatIDR, getCurrentTimeStr, getTodayDateStr } from '../utils/format';
 import { parseReceiptFile } from '../utils/receiptParser';
 import { CalculatedAmountInput } from './CalculatedAmountInput';
@@ -51,19 +51,43 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
     setMobileSheetOpen,
   } = useFinanceStore();
 
-  const activeWallets = useMemo(() => wallets.filter((w) => !w.archived), [wallets]);
+  const activeWallets = useMemo(() => sortWalletsForSelect(wallets.filter((w) => !w.archived)), [wallets]);
   const assetWallets = useMemo(() => activeWallets.filter((w) => w.kind === 'asset'), [activeWallets]);
   const liabilityWallets = useMemo(() => activeWallets.filter((w) => w.kind === 'liability'), [activeWallets]);
+  const defaultWallet = useMemo(() => pickDefaultWallet(activeWallets), [activeWallets]);
 
   const [txType, setTxType] = useState<TransactionType>('expense');
   const [expr, setExpr] = useState('');
-  const [walletId, setWalletId] = useState(activeWallets[0]?.id ?? '');
-  const [toWalletId, setToWalletId] = useState(
-    liabilityWallets[0]?.id ?? activeWallets[1]?.id ?? activeWallets[0]?.id ?? ''
-  );
+  const [walletId, setWalletId] = useState(() => defaultWallet?.id ?? '');
+  const [toWalletId, setToWalletId] = useState(() => {
+    const defId = defaultWallet?.id;
+    return (
+      liabilityWallets[0]?.id ??
+      activeWallets.find((w) => w.id !== defId)?.id ??
+      defId ??
+      ''
+    );
+  });
+
+  // Keep selected wallet valid and default to Cash/Tunai after initial cloud sync
+  useEffect(() => {
+    if (!defaultWallet) return;
+    if (!walletId || !activeWallets.some((w) => w.id === walletId)) {
+      setWalletId(defaultWallet.id);
+    }
+  }, [activeWallets, defaultWallet, walletId]);
+
+  useEffect(() => {
+    const pool = txType === 'debt_payment' && liabilityWallets.length ? liabilityWallets : activeWallets;
+    if (pool.length === 0) return;
+    if (!toWalletId || !pool.some((w) => w.id === toWalletId)) {
+      const fallback = pool.find((w) => w.id !== walletId) ?? pool[0];
+      if (fallback) setToWalletId(fallback.id);
+    }
+  }, [activeWallets, liabilityWallets, toWalletId, txType, walletId]);
 
   const buildWalletOptions = (pool: typeof activeWallets): SelectOption[] => {
-    const ordered = [...pool].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'asset' ? -1 : 1));
+    const ordered = sortWalletsForSelect(pool);
     const hasBoth = ordered.some((w) => w.kind === 'asset') && ordered.some((w) => w.kind === 'liability');
     return ordered.map((w) => ({
       value: w.id,
@@ -162,11 +186,14 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       }
     }
     if (next === 'debt_payment') {
-      if (assetWallets[0]) setWalletId(assetWallets[0].id);
+      const from = defaultWallet ?? assetWallets[0];
+      if (from) setWalletId(from.id);
       if (liabilityWallets[0]) setToWalletId(liabilityWallets[0].id);
     } else if (next === 'transfer') {
-      if (activeWallets[0]) setWalletId(activeWallets[0].id);
-      if (activeWallets[1]) setToWalletId(activeWallets[1].id);
+      const from = defaultWallet ?? activeWallets[0];
+      if (from) setWalletId(from.id);
+      const other = activeWallets.find((w) => w.id !== from?.id);
+      if (other) setToWalletId(other.id);
     }
   };
 
@@ -238,7 +265,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       setFeedback({ kind: 'err', text: 'Masukkan nominal yang valid lebih dari 0.' });
       return;
     }
-    const effectiveWalletId = walletId || activeWallets[0]?.id;
+    const effectiveWalletId = walletId || defaultWallet?.id || activeWallets[0]?.id;
     if (!effectiveWalletId) {
       setFeedback({ kind: 'err', text: 'Buat minimal 1 dompet terlebih dahulu.' });
       return;

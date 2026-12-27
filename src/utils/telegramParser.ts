@@ -1,5 +1,6 @@
 import type { Category, TransactionType, Wallet } from '../types/finance';
 import { evaluateNumericExpression } from './calculator';
+import { pickDefaultWallet } from './financeCalc';
 
 export interface ParsedTelegramCommand {
   kind: 'transaction' | 'command' | 'invalid';
@@ -157,7 +158,7 @@ export function parseTelegramMessage(
   if (/^\/(start|help|bantuan)\b/.test(lower)) return { kind: 'command', command: 'help' };
 
   const activeWallets = wallets.filter((w) => !w.archived);
-  const defaultAssetWallet = activeWallets.find((w) => w.kind === 'asset') ?? activeWallets[0];
+  const defaultAssetWallet = pickDefaultWallet(activeWallets);
   if (!defaultAssetWallet) {
     return { kind: 'invalid', error: 'Belum ada dompet yang tersedia.' };
   }

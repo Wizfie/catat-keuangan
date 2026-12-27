@@ -1,6 +1,56 @@
 import type { Budget, Category, Reminder, Transaction, Wallet } from '../types/finance';
 import { formatShortMonthLabel, isDateInPeriod, shiftMonth } from './format';
 
+const WALLET_SUBTYPE_PRIORITY: Record<string, number> = {
+  cash: 0,
+  bank: 1,
+  ewallet: 2,
+  savings: 3,
+  investment: 4,
+  credit_card: 10,
+  installment: 11,
+  loan: 12,
+};
+
+/**
+ * Picks the primary default wallet for quick entry, receipt scan, and parsers.
+ * Always prioritizes Cash / Tunai over Bank, E-Wallet, Savings, or Investment.
+ */
+export function pickDefaultWallet(wallets: Wallet[]): Wallet | undefined {
+  const active = wallets.filter((w) => !w.archived);
+  if (active.length === 0) return undefined;
+  const assets = active.filter((w) => w.kind === 'asset');
+
+  return (
+    assets.find((w) => w.subType === 'cash' && w.includeInNetWorth !== false) ??
+    assets.find((w) => w.subType === 'cash') ??
+    assets.find((w) => w.subType !== 'investment' && /tunai|cash|pribadi/i.test(w.name)) ??
+    assets.find(
+      (w) => w.includeInNetWorth !== false && w.subType !== 'investment' && w.subType !== 'savings'
+    ) ??
+    assets.find((w) => w.subType !== 'investment') ??
+    assets[0] ??
+    active[0]
+  );
+}
+
+/**
+ * Sorts wallets for dropdown selectors so Cash / Tunai appears first among assets,
+ * followed by Bank, E-Wallet, Savings, Investment, and Liabilities.
+ */
+export function sortWalletsForSelect(wallets: Wallet[]): Wallet[] {
+  return [...wallets].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'asset' ? -1 : 1;
+    const pa = WALLET_SUBTYPE_PRIORITY[a.subType] ?? (a.kind === 'asset' ? 5 : 15);
+    const pb = WALLET_SUBTYPE_PRIORITY[b.subType] ?? (b.kind === 'asset' ? 5 : 15);
+    if (pa !== pb) return pa - pb;
+    const aInc = a.includeInNetWorth !== false ? 0 : 1;
+    const bInc = b.includeInNetWorth !== false ? 0 : 1;
+    if (aInc !== bInc) return aInc - bInc;
+    return 0;
+  });
+}
+
 export interface NetWorthSummary {
   totalAssets: number;
   excludedAssets: number;

@@ -1,5 +1,6 @@
 import { callReceiptAiEdge } from '../services/receiptAiClient';
 import type { Category, IntegrationConfig, ReceiptItem, Wallet } from '../types/finance';
+import { pickDefaultWallet } from './financeCalc';
 import { getCurrentTimeStr, getTodayDateStr } from './format';
 import { matchCategoryByText, matchWalletByText } from './telegramParser';
 
@@ -322,7 +323,7 @@ export async function parseReceiptFile(
     );
     const matchedWallet =
       matchWalletByText(parsed.payment_method ?? '', options.wallets) ??
-      options.wallets.find((w) => !w.archived && w.kind === 'asset');
+      pickDefaultWallet(options.wallets);
 
     return {
       merchant: parsed.merchant || 'Merchant Struk',
@@ -498,7 +499,7 @@ export function parsePlainTextReceipt(
   const matchedCat = matchCategoryByText(`${merchant} ${text}`, categories, txType);
   const matchedWallet =
     matchWalletByText(`${text} ${fileName}`, wallets) ??
-    wallets.find((w) => !w.archived && w.kind === 'asset');
+    pickDefaultWallet(wallets);
 
   return {
     merchant,
@@ -528,7 +529,7 @@ function parseFilenameFallback(
   const totalAmount = numMatch ? Number(numMatch[1]) : 0;
   const matchedCat = matchCategoryByText(base, categories, 'expense');
   const matchedWallet =
-    matchWalletByText(base, wallets) ?? wallets.find((w) => !w.archived && w.kind === 'asset');
+    matchWalletByText(base, wallets) ?? pickDefaultWallet(wallets);
 
   return {
     merchant: base || 'Screenshot Struk',

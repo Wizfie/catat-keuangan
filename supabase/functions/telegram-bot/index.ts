@@ -320,10 +320,25 @@ function capitalize(str: string): string { const s = str.trim(); return s ? s.ch
 
 interface ParsedTx { type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number; wallet: WalletRow; toWallet?: WalletRow; category?: CategoryRow; subCategory?: SubCategoryRow; note: string; }
 
+function pickDefaultAssetWallet(wallets: WalletRow[]): WalletRow | undefined {
+  const assets = wallets.filter((w) => w.kind === 'asset');
+  return (
+    assets.find((w) => w.sub_type === 'cash' && w.include_in_net_worth !== false) ??
+    assets.find((w) => w.sub_type === 'cash') ??
+    assets.find((w) => w.sub_type !== 'investment' && /tunai|cash|pribadi/i.test(w.name)) ??
+    assets.find(
+      (w) => w.include_in_net_worth !== false && w.sub_type !== 'investment' && w.sub_type !== 'savings'
+    ) ??
+    assets.find((w) => w.sub_type !== 'investment') ??
+    assets[0] ??
+    wallets[0]
+  );
+}
+
 function parseNaturalMessage(rawText: string, wallets: WalletRow[], categories: CategoryRow[]): { ok: true; data: ParsedTx } | { ok: false } {
   const text = rawText.trim();
   if (!text || wallets.length === 0) return { ok: false };
-  const defaultAsset = wallets.find((w) => w.kind === 'asset') ?? wallets[0];
+  const defaultAsset = pickDefaultAssetWallet(wallets) ?? wallets[0];
   const lower = text.toLowerCase();
 
   if (/^(tf|transfer)\b/i.test(text) || text.includes('->') || text.includes('=>')) {
@@ -1918,7 +1933,7 @@ Deno.serve(async (req) => {
           return;
         }
         const txType: 'expense' | 'income' = parsed.transaction_type === 'income' ? 'income' : 'expense';
-        const matchedWallet = findWalletMatches(`${text} ${parsed.payment_method ?? ''}`, walletList)[0]?.wallet ?? walletList.find((w) => w.kind === 'asset') ?? walletList[0];
+        const matchedWallet = findWalletMatches(`${text} ${parsed.payment_method ?? ''}`, walletList)[0]?.wallet ?? pickDefaultAssetWallet(walletList);
         if (!matchedWallet) { await sendTelegram(chatId, '❌ Belum ada dompet aktif. Tambahkan dompet dulu di web app.'); return; }
         const { category: matchedCat, subCategory: matchedSub } = matchCategoryAndSub(`${parsed.category_hint ?? ''} ${parsed.merchant ?? ''} ${parsed.summary_note ?? ''}`, txType, catList);
         const txDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : today;
