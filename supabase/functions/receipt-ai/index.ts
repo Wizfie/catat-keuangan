@@ -1,13 +1,12 @@
 // Supabase Edge Function: DompetKu Receipt AI Proxy (Authenticated)
 // Used by the Web App (Quick Entry & Thermal Print) so API keys stay ONLY in Supabase Secrets.
 //
-// Fallback chain:
-//   1) Gemini AI (GEMINI_API_KEY):
-//        a) gemini-4-hydrogen via /v1beta/interactions (retry 1x on 503/429)
-//        b) gemini-2.5-flash via /v1beta/models/...:generateContent
+// Fallback chain (tuned for low-latency receipt / PPOB extraction):
+//   1) Gemini AI (GEMINI_API_KEY) via /v1beta/interactions:
+//        a) gemini-3.5-flash-lite with thinking_level="minimal" (ultra-fast ~1-3s, 12s timeout)
+//        b) gemini-4-carbon with thinking_level="low" (fast fallback, 15s timeout)
 //   2) DeepSeek via Aria Router (ARIA_ROUTER_API_KEY):
-//        deepseek-flash -> deepseek-v4-flash -> deepseek-v4.1-flash-1017
-//        (all verified supports_vision: true on router.ariaseta.com/api/models)
+//        top 2 vision models with 15s timeout each
 //   3) If all AI providers fail or are not configured, returns HTTP 503 with fallbackToLocalOcr: true
 //      so the browser cleanly runs free local Tesseract.js OCR.
 //
@@ -137,6 +136,20 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function parseJsonLoose(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
   const unfenced = trimmed
@@ -179,104 +192,96 @@ class HttpError extends Error {
   }
 }
 
+async function callGeminiInteraction(params: {
+  model: string;
+  thinkingLevel: 'minimal' | 'low';
+  label: string;
+  timeoutMs: number;
+  base64: string;
+  mimeType: string;
+  prompt: string;
+  schema: Record<string, unknown>;
+}): Promise<{ parsed: Record<string, unknown>; engine: 'gemini'; engineLabel: string }> {
+  const res = await fetchWithTimeout(
+    'https://generativelanguage.googleapis.com/v1beta/interactions',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': GEMINI_API_KEY,
+        'Api-Revision': '2026-05-20',
+      },
+      body: JSON.stringify({
+        model: params.model,
+        input: [
+          { type: 'image', data: params.base64, mime_type: params.mimeType },
+          { type: 'text', text: params.prompt },
+        ],
+        generation_config: {
+          thinking_level: params.thinkingLevel,
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: params.schema,
+        },
+      }),
+    },
+    params.timeoutMs
+  );
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new HttpError(res.status, `${params.model} (${res.status}): ${errBody.slice(0, 220)}`);
+  }
+  const json = await res.json();
+  return {
+    parsed: parseJsonLoose(extractTextFromInteraction(json)),
+    engine: 'gemini',
+    engineLabel: params.label,
+  };
+}
+
 async function callGemini(
   base64: string,
   mimeType: string,
   prompt: string,
   schema: Record<string, unknown>
 ): Promise<{ parsed: Record<string, unknown>; engine: 'gemini'; engineLabel: string }> {
-  // 1a) gemini-4-hydrogen via /v1beta/interactions (retry once on 503/429)
+  // 1a) Fast primary: gemini-3.5-flash-lite with thinking_level="minimal" (near-off thinking, ~1-3s)
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': GEMINI_API_KEY,
-          'Api-Revision': '2026-05-20',
-        },
-        body: JSON.stringify({
-          model: 'gemini-4-hydrogen',
-          input: [
-            { type: 'image', data: base64, mime_type: mimeType },
-            { type: 'text', text: prompt },
-          ],
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema,
-          },
-        }),
+      return await callGeminiInteraction({
+        model: 'gemini-3.5-flash-lite',
+        thinkingLevel: 'minimal',
+        label: 'Gemini AI (3.5-flash-lite)',
+        timeoutMs: 12_000,
+        base64,
+        mimeType,
+        prompt,
+        schema,
       });
-      if (!res.ok) {
-        const errBody = await res.text();
-        if ((res.status === 503 || res.status === 429) && attempt === 0) {
-          console.warn(`gemini-4-hydrogen ${res.status}, retrying once...`);
-          await sleep(900);
-          continue;
-        }
-        throw new HttpError(res.status, `gemini-4-hydrogen (${res.status}): ${errBody.slice(0, 220)}`);
-      }
-      const json = await res.json();
-      return {
-        parsed: parseJsonLoose(extractTextFromInteraction(json)),
-        engine: 'gemini',
-        engineLabel: 'Gemini AI (4-hydrogen)',
-      };
     } catch (err) {
       if (attempt === 0 && err instanceof HttpError && (err.status === 503 || err.status === 429)) {
-        await sleep(900);
+        console.warn(`gemini-3.5-flash-lite ${err.status}, retrying once...`);
+        await sleep(500);
         continue;
       }
-      console.error('gemini-4-hydrogen failed:', err instanceof Error ? err.message : err);
+      console.error('gemini-3.5-flash-lite failed:', err instanceof Error ? err.message : err);
       break;
     }
   }
 
-  // 1b) Fallback: gemini-2.5-flash via standard generateContent API
-  const fallbackRes = await fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { inline_data: { mime_type: mimeType, data: base64 } },
-              {
-                text: `${prompt}\n\nBalas HANYA JSON valid sesuai schema berikut tanpa markdown:\n${JSON.stringify(schema)}`,
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-        },
-      }),
-    }
-  );
-  if (!fallbackRes.ok) {
-    const errBody = await fallbackRes.text();
-    throw new HttpError(fallbackRes.status, `gemini-2.5-flash (${fallbackRes.status}): ${errBody.slice(0, 220)}`);
-  }
-  const fbJson = (await fallbackRes.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const fbText = (fbJson.candidates?.[0]?.content?.parts ?? [])
-    .map((p) => p.text ?? '')
-    .join('\n')
-    .trim();
-  if (!fbText) throw new Error('Respon gemini-2.5-flash kosong.');
-  return {
-    parsed: parseJsonLoose(fbText),
-    engine: 'gemini',
-    engineLabel: 'Gemini AI (2.5-flash)',
-  };
+  // 1b) Fast fallback: gemini-4-carbon with thinking_level="low"
+  return await callGeminiInteraction({
+    model: 'gemini-4-carbon',
+    thinkingLevel: 'low',
+    label: 'Gemini AI (4-carbon)',
+    timeoutMs: 15_000,
+    base64,
+    mimeType,
+    prompt,
+    schema,
+  });
 }
 
 async function callAriaDeepSeek(
@@ -287,41 +292,45 @@ async function callAriaDeepSeek(
 ): Promise<{ parsed: Record<string, unknown>; engine: 'deepseek'; engineLabel: string }> {
   let lastErr: unknown = new Error('Tidak ada model DeepSeek yang merespon.');
 
-  for (const model of DEEPSEEK_VISION_MODELS) {
+  for (const model of DEEPSEEK_VISION_MODELS.slice(0, 2)) {
     try {
-      const res = await fetch(`${ARIA_ROUTER_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${ARIA_ROUTER_API_KEY}`,
+      const res = await fetchWithTimeout(
+        `${ARIA_ROUTER_BASE_URL}/chat/completions`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${ARIA_ROUTER_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model,
+            reasoning_effort: 'low',
+            max_tokens: 1200,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Kamu adalah ekstraktor data struk Indonesia yang akurat. Balas HANYA satu objek JSON valid tanpa markdown atau penjelasan tambahan.',
+              },
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: `${prompt}\n\nIkuti struktur JSON ini (semua nominal Rupiah bilangan bulat):\n${JSON.stringify(schema)}`,
+                  },
+                  {
+                    type: 'image_url',
+                    image_url: { url: `data:${mimeType};base64,${base64}` },
+                  },
+                ],
+              },
+            ],
+          }),
         },
-        body: JSON.stringify({
-          model,
-          reasoning_effort: 'low',
-          max_tokens: 1500,
-          response_format: { type: 'json_object' },
-          messages: [
-            {
-              role: 'system',
-              content:
-                'Kamu adalah ekstraktor data struk Indonesia yang akurat. Balas HANYA satu objek JSON valid tanpa markdown atau penjelasan tambahan.',
-            },
-            {
-              role: 'user',
-              content: [
-                {
-                  type: 'text',
-                  text: `${prompt}\n\nIkuti struktur JSON ini (semua nominal Rupiah bilangan bulat):\n${JSON.stringify(schema)}`,
-                },
-                {
-                  type: 'image_url',
-                  image_url: { url: `data:${mimeType};base64,${base64}` },
-                },
-              ],
-            },
-          ],
-        }),
-      });
+        15_000
+      );
 
       if (!res.ok) {
         const errBody = await res.text();
@@ -460,11 +469,13 @@ Deno.serve(async (req) => {
 
   const schema = mode === 'thermal' ? THERMAL_SCHEMA : EXPENSE_SCHEMA;
   const errors: string[] = [];
+  const startedAt = Date.now();
 
-  // 1) Try Gemini AI first
+  // 1) Try Gemini AI first (fast flash-lite minimal -> carbon low)
   if (GEMINI_API_KEY) {
     try {
       const result = await callGemini(base64, mimeType, prompt, schema);
+      console.log(`receipt-ai ok mode=${mode} engine=${result.engineLabel} ms=${Date.now() - startedAt} b64=${base64.length}`);
       return new Response(
         JSON.stringify({ ok: true, mode, engine: result.engine, engineLabel: result.engineLabel, data: result.parsed }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
@@ -480,6 +491,7 @@ Deno.serve(async (req) => {
   if (ARIA_ROUTER_API_KEY) {
     try {
       const result = await callAriaDeepSeek(base64, mimeType, prompt, schema);
+      console.log(`receipt-ai ok mode=${mode} engine=${result.engineLabel} ms=${Date.now() - startedAt} b64=${base64.length}`);
       return new Response(
         JSON.stringify({ ok: true, mode, engine: result.engine, engineLabel: result.engineLabel, data: result.parsed }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }

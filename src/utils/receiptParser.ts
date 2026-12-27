@@ -193,6 +193,69 @@ export function fileToBase64(file: File): Promise<string> {
   });
 }
 
+/**
+ * Downscales large Retina/desktop screenshots to a crisp JPEG (max 1280px) before sending
+ * to Vision AI, reducing 3-5 MB PNG uploads down to ~100-180 KB for much lower latency.
+ */
+export async function compressImageForAi(
+  file: File,
+  maxDimension = 1280,
+  quality = 0.82
+): Promise<{ base64: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }> {
+  const rawMime = (file.type || (file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')).toLowerCase();
+  const fallbackMime: 'image/jpeg' | 'image/png' | 'image/webp' =
+    rawMime === 'image/png' || rawMime === 'image/webp' ? rawMime : 'image/jpeg';
+
+  // Skip canvas work if already small JPEG/WebP (< 220 KB) or no browser DOM
+  if (
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    (file.size > 0 && file.size <= 220_000 && fallbackMime !== 'image/png')
+  ) {
+    return { base64: await fileToBase64(file), mimeType: fallbackMime };
+  }
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Gagal decode gambar'));
+        el.src = objectUrl;
+      });
+      const longest = Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height);
+      const scale = longest > maxDimension ? maxDimension / longest : 1;
+      const targetW = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+      const targetH = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return { base64: await fileToBase64(file), mimeType: fallbackMime };
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      const commaIdx = dataUrl.indexOf(',');
+      const compressedBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+      if (compressedBase64.length > 0) {
+        return { base64: compressedBase64, mimeType: 'image/jpeg' };
+      }
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    // Fallback to raw base64
+  }
+
+  return { base64: await fileToBase64(file), mimeType: fallbackMime };
+}
+
 export function extractTextFromInteraction(payload: Record<string, unknown>): string {
   if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
     return payload.output_text;
@@ -346,18 +409,15 @@ export async function parseReceiptFile(
   // 1) Preferred secure path: Supabase Edge Function `receipt-ai`
   //    Uses server-side GEMINI_API_KEY -> ARIA_ROUTER_API_KEY (DeepSeek Vision) with zero exposed browser keys!
   if (isImage) {
-    const normalizedMime = ['image/jpeg', 'image/png', 'image/webp'].includes(mime.toLowerCase())
-      ? mime.toLowerCase()
-      : 'image/jpeg';
     const categoryList = options.categories
       .map((c) => `${c.name} (${c.subCategories.map((s) => s.name).join(', ')})`)
       .join('; ');
-    options.onProgress?.(20, 'Membaca dengan AI server (Gemini / DeepSeek)...');
-    const base64Data = await fileToBase64(file);
+    options.onProgress?.(15, 'Mengompresi & membaca dengan AI server...');
+    const prepared = await compressImageForAi(file, 1280, 0.82);
     const edgeRes = await callReceiptAiEdge({
       mode: 'expense',
-      base64: base64Data,
-      mimeType: normalizedMime,
+      base64: prepared.base64,
+      mimeType: prepared.mimeType,
       categoryList,
       integration: options.integration,
     });
@@ -373,7 +433,7 @@ export async function parseReceiptFile(
   const apiKey = options.geminiApiKey?.trim();
   if (apiKey && isImage) {
     options.onProgress?.(25, 'Membaca dengan AI Gemini...');
-    const base64Data = await fileToBase64(file);
+    const prepared = await compressImageForAi(file, 1280, 0.82);
     const categoryList = options.categories
       .map((c) => `${c.name} (${c.subCategories.map((s) => s.name).join(', ')})`)
       .join('; ');
@@ -386,14 +446,17 @@ export async function parseReceiptFile(
         'Api-Revision': '2026-05-20',
       },
       body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-3.5-flash-lite',
         input: [
-          { type: 'image', data: base64Data, mime_type: mime },
+          { type: 'image', data: prepared.base64, mime_type: prepared.mimeType },
           {
             type: 'text',
             text: `Baca screenshot struk / bukti transfer ini secara akurat. Ekstrak merchant, total akhir pembayaran (IDR bulat), tanggal (YYYY-MM-DD), jam (HH:mm), metode pembayaran, daftar item (jika ada), dan pilih kategori terbaik dari: ${categoryList}.`,
           },
         ],
+        generation_config: {
+          thinking_level: 'minimal',
+        },
         response_format: {
           type: 'text',
           mime_type: 'application/json',

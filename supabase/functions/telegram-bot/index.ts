@@ -603,67 +603,57 @@ function parseJsonLoose(raw: string): Record<string, unknown> {
 async function extractWithGemini(base64: string, mimeType: string, categoryNames: string[], caption = ''): Promise<ReceiptParsed> {
   const prompt = `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Setiap item sertakan: name, qty, price (harga TOTAL baris dalam Rupiah bulat, bukan harga satuan), dan category_hint (pilih yang paling sesuai dari kategori tersedia). Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.`;
 
-  // 1a) Primary: gemini-4-hydrogen via /v1beta/interactions (retry 1x on 503/429)
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const callInteraction = async (model: string, thinkingLevel: 'minimal' | 'low', label: string, timeoutMs: number): Promise<ReceiptParsed> => {
     const res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Api-Revision': '2026-05-20' },
       body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
+        model,
         input: [
           { type: 'image', data: base64, mime_type: mimeType },
           { type: 'text', text: prompt },
         ],
+        generation_config: { thinking_level: thinkingLevel },
         response_format: { type: 'text', mime_type: 'application/json', schema: RECEIPT_SCHEMA },
       }),
-    }, 18_000);
-    if (res.ok) {
-      const data = (await res.json()) as { output_text?: string; steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
-      let rawJson = data.output_text ?? '';
-      if (!rawJson && Array.isArray(data.steps)) {
-        for (let i = data.steps.length - 1; i >= 0; i--) {
-          const step = data.steps[i];
-          if (step?.type === 'model_output' && Array.isArray(step.content)) {
-            rawJson = step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
-            if (rawJson) break;
-          }
+    }, timeoutMs);
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`${model} (${res.status}): ${errText.slice(0, 220)}`);
+    }
+    const data = (await res.json()) as { output_text?: string; steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
+    let rawJson = data.output_text ?? '';
+    if (!rawJson && Array.isArray(data.steps)) {
+      for (let i = data.steps.length - 1; i >= 0; i--) {
+        const step = data.steps[i];
+        if (step?.type === 'model_output' && Array.isArray(step.content)) {
+          rawJson = step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
+          if (rawJson) break;
         }
       }
-      const parsed = parseJsonLoose(rawJson) as unknown as ReceiptParsed;
-      return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: 'Gemini AI (4-hydrogen)' };
     }
-    const errText = await res.text();
-    if ((res.status === 503 || res.status === 429) && attempt === 0) {
-      console.warn(`gemini-4-hydrogen ${res.status}, retrying once...`);
-      await sleep(900);
-      continue;
+    const parsed = parseJsonLoose(rawJson) as unknown as ReceiptParsed;
+    return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: label };
+  };
+
+  // 1a) Fast primary: gemini-3.5-flash-lite with thinking_level="minimal" (~1-3s)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await callInteraction('gemini-3.5-flash-lite', 'minimal', 'Gemini AI (3.5-flash-lite)', 12_000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt === 0 && /\((503|429)\)/.test(msg)) {
+        console.warn(`gemini-3.5-flash-lite retry: ${msg}`);
+        await sleep(500);
+        continue;
+      }
+      console.error(`gemini-3.5-flash-lite failed: ${msg}`);
+      break;
     }
-    console.error(`gemini-4-hydrogen failed (${res.status}): ${errText.slice(0, 220)}`);
-    break;
   }
 
-  // 1b) Fallback: gemini-2.5-flash via generateContent
-  const fbRes = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { inline_data: { mime_type: mimeType, data: base64 } },
-            { text: `${prompt}\n\nBalas HANYA JSON valid sesuai schema berikut tanpa markdown:\n${JSON.stringify(RECEIPT_SCHEMA)}` },
-          ],
-        },
-      ],
-      generationConfig: { responseMimeType: 'application/json' },
-    }),
-  }, 18_000);
-  if (!fbRes.ok) throw new Error(`Gemini API error (${fbRes.status}): ${(await fbRes.text()).slice(0, 220)}`);
-  const fbData = (await fbRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-  const fbRaw = (fbData.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('\n').trim();
-  const parsed = parseJsonLoose(fbRaw) as unknown as ReceiptParsed;
-  return { ...parsed, transaction_type: parsed.transaction_type === 'income' ? 'income' : 'expense', engineLabel: 'Gemini AI (2.5-flash)' };
+  // 1b) Fast fallback: gemini-4-carbon with thinking_level="low"
+  return await callInteraction('gemini-4-carbon', 'low', 'Gemini AI (4-carbon)', 15_000);
 }
 
 async function extractWithAriaDeepSeek(base64: string, mimeType: string, categoryNames: string[], caption = ''): Promise<ReceiptParsed> {
@@ -1076,8 +1066,8 @@ const HELP_TEXT =
   `• Masuk: <code>masuk 5jt gaji bca</code> · <code>+250rb freelance</code>\n` +
   `• Transfer / CC: <code>tf 500k bca ke bibit</code> · <code>bayar 1jt bca ke cc</code>\n\n` +
   `<b>Piutang:</b>\n` +
-  `• Usaha: <code>piutang 150rb Pak Budi pln</code>\n` +
-  `• Pribadi: <code>piutang pribadi 100rb Andi</code>\n` +
+  `• Usaha: <code>piutang 150rb Budi Santoso pln tempo 5 jan</code>\n` +
+  `• Pribadi: <code>piutang pribadi 100rb Andi tempo 7 hari</code>\n` +
   `• Cicil / Lunas: <code>cicil piutang 50rb Budi</code> · <code>lunas Budi</code>\n\n` +
   `<b>Menu:</b>\n` +
   `/hari · /minggu · /budget · /piutang\n` +
@@ -1114,26 +1104,52 @@ function addDaysIso(isoDate: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function addMonthsIso(isoDate: string, months: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const targetMonthIdx = m - 1 + months;
+  const targetYear = y + Math.floor(targetMonthIdx / 12);
+  const normMonth = ((targetMonthIdx % 12) + 12) % 12;
+  const maxDay = new Date(Date.UTC(targetYear, normMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d, maxDay);
+  return `${targetYear}-${String(normMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function endOfMonthIso(isoDate: string): string {
+  const [y, m] = isoDate.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+}
+
+const RCV_MONTH_MAP: Record<string, number> = {
+  jan: 1, januari: 1, january: 1,
+  feb: 2, februari: 2, february: 2,
+  mar: 3, maret: 3, march: 3,
+  apr: 4, april: 4,
+  mei: 5, may: 5,
+  jun: 6, juni: 6, june: 6,
+  jul: 7, juli: 7, july: 7,
+  agu: 8, agt: 8, agustus: 8, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  okt: 10, oktober: 10, oct: 10, october: 10,
+  nov: 11, november: 11,
+  des: 12, desember: 12, dec: 12, december: 12,
+};
+
 function parseReceivableDueDate(text: string, todayIso: string): { dueDate: string | null; cleaned: string } {
-  // tempo 5hari / tempo 5h / tempo 5 hr
-  const relMatch = text.match(/\btempo\s+(\d{1,3})\s*(?:hari|hr|h)\b/i);
-  if (relMatch) {
-    const days = Math.max(0, Number(relMatch[1]) || 0);
-    return {
-      dueDate: addDaysIso(todayIso, days),
-      cleaned: text.replace(relMatch[0], ' ').replace(/\s{2,}/g, ' ').trim(),
-    };
-  }
-  // tempo YYYY-MM-DD
-  const isoMatch = text.match(/\btempo\s+(\d{4}-\d{2}-\d{2})\b/i);
+  const strip = (matched: string) =>
+    text.replace(matched, ' ').replace(/\s{2,}/g, ' ').trim();
+  const prefix = '(?:jatuh\\s+tempo|jtempo|tempo|jt)';
+
+  // 1) tempo YYYY-MM-DD
+  const isoMatch = text.match(new RegExp(`\\b${prefix}\\s+(?:tgl\\.?\\s+)?(\\d{4}-\\d{2}-\\d{2})\\b`, 'i'));
   if (isoMatch) {
-    return {
-      dueDate: isoMatch[1],
-      cleaned: text.replace(isoMatch[0], ' ').replace(/\s{2,}/g, ' ').trim(),
-    };
+    return { dueDate: isoMatch[1], cleaned: strip(isoMatch[0]) };
   }
-  // tempo DD/MM or DD-MM (or DD/MM/YYYY)
-  const dmMatch = text.match(/\btempo\s+(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/i);
+
+  // 2) tempo DD/MM or DD-MM (optional /YYYY or /YY)
+  const dmMatch = text.match(
+    new RegExp(`\\b${prefix}\\s+(?:tgl\\.?\\s+)?(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{2,4}))?\\b`, 'i')
+  );
   if (dmMatch) {
     const day = Number(dmMatch[1]);
     const month = Number(dmMatch[2]);
@@ -1144,37 +1160,153 @@ function parseReceivableDueDate(text: string, todayIso: string): { dueDate: stri
         : Number(dmMatch[3])
       : curYear;
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      let candidate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const clampedDay = Math.min(day, maxDay);
+      let candidate = `${year}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
       if (!dmMatch[3] && candidate < todayIso) {
-        candidate = `${year + 1}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const nextMaxDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate();
+        candidate = `${year + 1}-${String(month).padStart(2, '0')}-${String(Math.min(day, nextMaxDay)).padStart(2, '0')}`;
       }
-      return {
-        dueDate: candidate,
-        cleaned: text.replace(dmMatch[0], ' ').replace(/\s{2,}/g, ' ').trim(),
-      };
+      return { dueDate: candidate, cleaned: strip(dmMatch[0]) };
     }
   }
+
+  // 3) tempo 5 jan / tempo 5 januari / tempo 5 jan 2027
+  const namedMonthMatch = text.match(
+    new RegExp(`\\b${prefix}\\s+(?:tgl\\.?\\s+)?(\\d{1,2})\\s+([a-z]{3,10})(?:\\s+(\\d{2,4}))?\\b`, 'i')
+  );
+  if (namedMonthMatch) {
+    const month = RCV_MONTH_MAP[namedMonthMatch[2].toLowerCase()];
+    const day = Number(namedMonthMatch[1]);
+    if (month && day >= 1 && day <= 31) {
+      const curYear = Number(todayIso.slice(0, 4));
+      const year = namedMonthMatch[3]
+        ? namedMonthMatch[3].length === 2
+          ? 2000 + Number(namedMonthMatch[3])
+          : Number(namedMonthMatch[3])
+        : curYear;
+      const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      let candidate = `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, maxDay)).padStart(2, '0')}`;
+      if (!namedMonthMatch[3] && candidate < todayIso) {
+        const nextMaxDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate();
+        candidate = `${year + 1}-${String(month).padStart(2, '0')}-${String(Math.min(day, nextMaxDay)).padStart(2, '0')}`;
+      }
+      return { dueDate: candidate, cleaned: strip(namedMonthMatch[0]) };
+    }
+  }
+
+  // 4) tempo 5 hari / 5hr / 5h | 2 minggu / 2mgg | 1 bulan / 1bln
+  const relDaysMatch = text.match(new RegExp(`\\b${prefix}\\s+(\\d{1,3})\\s*(?:hari|hr|h)\\b`, 'i'));
+  if (relDaysMatch) {
+    const days = Math.max(0, Number(relDaysMatch[1]) || 0);
+    return { dueDate: addDaysIso(todayIso, days), cleaned: strip(relDaysMatch[0]) };
+  }
+  const relWeeksMatch = text.match(new RegExp(`\\b${prefix}\\s+(\\d{1,2})\\s*(?:minggu|mgg|pekan)\\b`, 'i'));
+  if (relWeeksMatch) {
+    const weeks = Math.max(1, Number(relWeeksMatch[1]) || 1);
+    return { dueDate: addDaysIso(todayIso, weeks * 7), cleaned: strip(relWeeksMatch[0]) };
+  }
+  const relMonthsMatch = text.match(new RegExp(`\\b${prefix}\\s+(\\d{1,2})\\s*(?:bulan|bln)\\b`, 'i'));
+  if (relMonthsMatch) {
+    const months = Math.max(1, Number(relMonthsMatch[1]) || 1);
+    return { dueDate: addMonthsIso(todayIso, months), cleaned: strip(relMonthsMatch[0]) };
+  }
+
+  // 5) tempo besok / lusa / akhir bulan
+  const keywordMatch = text.match(new RegExp(`\\b${prefix}\\s+(besok|lusa|akhir\\s+bulan)\\b`, 'i'));
+  if (keywordMatch) {
+    const kw = keywordMatch[1].toLowerCase().replace(/\s+/g, ' ');
+    const dueDate =
+      kw === 'besok'
+        ? addDaysIso(todayIso, 1)
+        : kw === 'lusa'
+          ? addDaysIso(todayIso, 2)
+          : endOfMonthIso(todayIso);
+    return { dueDate, cleaned: strip(keywordMatch[0]) };
+  }
+
+  // 6) tempo tgl 5 / tempo 5 / jt 25 (day-of-month, rolls to next month if already past)
+  const dayOnlyMatch = text.match(new RegExp(`\\b${prefix}\\s+(?:tgl\\.?\\s+)?(\\d{1,2})(?!\\s*(?:rb|ribu|k|jt|juta|%|\\d))\\b`, 'i'));
+  if (dayOnlyMatch) {
+    const day = Number(dayOnlyMatch[1]);
+    if (day >= 1 && day <= 31) {
+      const [y, m] = todayIso.split('-').map(Number);
+      const maxCur = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      let candidate = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, maxCur)).padStart(2, '0')}`;
+      if (candidate < todayIso) {
+        const nextY = m === 12 ? y + 1 : y;
+        const nextM = m === 12 ? 1 : m + 1;
+        const maxNext = new Date(Date.UTC(nextY, nextM, 0)).getUTCDate();
+        candidate = `${nextY}-${String(nextM).padStart(2, '0')}-${String(Math.min(day, maxNext)).padStart(2, '0')}`;
+      }
+      return { dueDate: candidate, cleaned: strip(dayOnlyMatch[0]) };
+    }
+  }
+
   return { dueDate: null, cleaned: text };
 }
+
+function titleCaseName(raw: string): string {
+  const acronyms = new Set(['pt', 'cv', 'ud', 'tb', 'pd', 'rs', 'rt', 'rw']);
+  return raw
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => {
+      const low = w.toLowerCase().replace(/\.$/, '');
+      if (acronyms.has(low)) return w.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(' ');
+}
+
+const RCV_DESC_KEYWORDS = new Set([
+  'pln', 'token', 'listrik', 'pdam', 'aetra', 'air', 'bpjs', 'pulsa', 'kuota', 'paket', 'data',
+  'topup', 'voucher', 'wifi', 'indihome', 'internet', 'barang', 'pinjam', 'pinjaman', 'utang',
+  'hutang', 'bayar', 'tagihan', 'beli', 'order', 'pesanan', 'makan', 'kopi', 'rokok', 'galon',
+  'gas', 'transfer', 'tf', 'tarik', 'tunai', 'cash', 'jasa', 'servis', 'service', 'ongkir',
+  'cicil', 'dp', 'sisa', 'sewa', 'kredit', 'bon', 'kasbon', 'belanja', 'sembako', 'beras',
+  'bensin', 'bbm', 'untuk', 'buat', 'keperluan', 'ket',
+]);
 
 function splitCounterpartyAndDesc(raw: string): { counterparty: string; description: string } {
   const clean = raw.trim();
   if (!clean) return { counterparty: '', description: '' };
+
+  // 1) Explicit separator ("Budi Santoso - token pln" / "Budi Santoso, pulsa" / "Budi Santoso: pln")
   const sepMatch = clean.match(/^(.+?)\s*(?:-|:|,)\s*(.+)$/);
   if (sepMatch) {
-    return { counterparty: capitalize(sepMatch[1]), description: capitalize(sepMatch[2]) };
+    return { counterparty: titleCaseName(sepMatch[1]), description: capitalize(sepMatch[2]) };
   }
+
   const words = clean.split(/\s+/);
-  const honorifics = new Set(['pak', 'bpk', 'bp', 'bu', 'ibu', 'mas', 'mba', 'mbak', 'bang', 'kak', 'om', 'tante', 'toko', 'warung', 'pt', 'cv']);
-  if (words.length >= 2 && honorifics.has(words[0].toLowerCase().replace(/\.$/, ''))) {
-    return {
-      counterparty: capitalize(words.slice(0, 2).join(' ')),
-      description: capitalize(words.slice(2).join(' ')),
-    };
+  const honorifics = new Set(['pak', 'bpk', 'bp', 'bu', 'ibu', 'mas', 'mba', 'mbak', 'bang', 'kak', 'om', 'tante', 'toko', 'warung', 'pt', 'cv', 'ud', 'bengkel', 'kios']);
+  const startsWithHonorific = words.length >= 2 && honorifics.has(words[0].toLowerCase().replace(/\.$/, ''));
+
+  // 2) Detect first description keyword after the name (supports 1, 2, or 3+ word customer names!)
+  const searchStart = startsWithHonorific ? 2 : 1;
+  for (let i = searchStart; i < words.length; i++) {
+    const token = words[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (RCV_DESC_KEYWORDS.has(token)) {
+      const descWords = token === 'untuk' || token === 'buat' || token === 'ket' ? words.slice(i + 1) : words.slice(i);
+      return {
+        counterparty: titleCaseName(words.slice(0, i).join(' ')),
+        description: capitalize(descWords.join(' ')),
+      };
+    }
   }
+
+  // 3) No separator & no description keyword:
+  //    Keep 1-3 word customer names intact (e.g. "Budi Santoso", "Pak Budi Santoso", "Toko Maju Jaya")
+  if (words.length <= 3) {
+    return { counterparty: titleCaseName(words.join(' ')), description: '' };
+  }
+
+  // Longer free text without separator: take 3 words if honorific prefix, else 2 words as name
+  const nameLen = startsWithHonorific ? 3 : 2;
   return {
-    counterparty: capitalize(words[0]),
-    description: capitalize(words.slice(1).join(' ')),
+    counterparty: titleCaseName(words.slice(0, nameLen).join(' ')),
+    description: capitalize(words.slice(nameLen).join(' ')),
   };
 }
 
@@ -1237,16 +1369,40 @@ function buildReceivableKeyboard(r: ReceivableRow): InlineMarkup {
     const toggleCb = safeCallback(`rk:${r.id}`);
     if (toggleCb) {
       topRow.push({
-        text: r.kind === 'business' ? '🔄 Ubah ke Pribadi' : '🔄 Ubah ke Usaha',
+        text: r.kind === 'business' ? '🔄 Pribadi' : '🔄 Usaha',
         callback_data: toggleCb,
       });
     }
+    const dueCb = safeCallback(`rt:${r.id}`);
+    if (dueCb) topRow.push({ text: '📅 Tempo', callback_data: dueCb });
     const settleCb = safeCallback(`rs:${r.id}`);
     if (settleCb) topRow.push({ text: '✅ Lunas', callback_data: settleCb });
   }
   if (topRow.length > 0) rows.push(topRow);
   const delCb = safeCallback(`rd:${r.id}`);
   if (delCb) rows.push([{ text: '↩️ Hapus Piutang', callback_data: delCb }]);
+  return { inline_keyboard: rows };
+}
+
+function buildReceivableDueKeyboard(r: ReceivableRow): InlineMarkup {
+  const rows: InlineButton[][] = [
+    [
+      { text: 'Besok (+1hr)', callback_data: `rtd:${r.id}:1d` },
+      { text: '+3 Hari', callback_data: `rtd:${r.id}:3d` },
+    ],
+    [
+      { text: '+7 Hari', callback_data: `rtd:${r.id}:7d` },
+      { text: '+14 Hari', callback_data: `rtd:${r.id}:14d` },
+    ],
+    [
+      { text: '+30 Hari', callback_data: `rtd:${r.id}:30d` },
+      { text: 'Akhir Bulan', callback_data: `rtd:${r.id}:eom` },
+    ],
+  ];
+  const footer: InlineButton[] = [];
+  if (r.due_date) footer.push({ text: '❌ Hapus Tempo', callback_data: `rtd:${r.id}:none` });
+  footer.push({ text: '⬅️ Kembali', callback_data: `rb:${r.id}` });
+  rows.push(footer);
   return { inline_keyboard: rows };
 }
 
@@ -1526,8 +1682,8 @@ Deno.serve(async (req) => {
     const userId: string = linkRow.user_id;
     const [action, txId, targetId] = data.split(':');
 
-    // Receivable inline actions: rk (toggle kind), rs (settle), rd (delete/undo)
-    if (action === 'rk' || action === 'rs' || action === 'rd') {
+    // Receivable inline actions: rk (toggle kind), rt (due picker), rtd (set due), rb (back), rs (settle), rd (delete)
+    if (action === 'rk' || action === 'rt' || action === 'rtd' || action === 'rb' || action === 'rs' || action === 'rd') {
       const rcvId = txId;
       const { data: rcvRow } = await supabase
         .from('receivables')
@@ -1544,7 +1700,43 @@ Deno.serve(async (req) => {
 
       const rcv = rcvRow as ReceivableRow;
       try {
-        if (action === 'rk') {
+        if (action === 'rt') {
+          await answerCallback(callbackId, 'Pilih jatuh tempo');
+          await editTelegram(
+            chatId,
+            messageId,
+            `${formatReceivableCard(rcv, 'Atur Jatuh Tempo')}\n\n📅 Pilih tanggal jatuh tempo:`,
+            buildReceivableDueKeyboard(rcv)
+          );
+        } else if (action === 'rtd') {
+          const todayIso = getWibNow().toISOString().slice(0, 10);
+          let nextDue: string | null = null;
+          if (targetId === '1d') nextDue = addDaysIso(todayIso, 1);
+          else if (targetId === '3d') nextDue = addDaysIso(todayIso, 3);
+          else if (targetId === '7d') nextDue = addDaysIso(todayIso, 7);
+          else if (targetId === '14d') nextDue = addDaysIso(todayIso, 14);
+          else if (targetId === '30d') nextDue = addDaysIso(todayIso, 30);
+          else if (targetId === 'eom') nextDue = endOfMonthIso(todayIso);
+          else if (targetId === 'none') nextDue = null;
+
+          const { error: updErr } = await supabase
+            .from('receivables')
+            .update({ due_date: nextDue, updated_at: nowIso })
+            .eq('id', rcv.id)
+            .eq('user_id', userId);
+          if (updErr) throw new Error(updErr.message);
+          const updated: ReceivableRow = { ...rcv, due_date: nextDue };
+          await answerCallback(callbackId, nextDue ? `Tempo → ${formatDateID(nextDue)}` : 'Tempo dihapus');
+          await editTelegram(
+            chatId,
+            messageId,
+            formatReceivableCard(updated, nextDue ? 'Jatuh Tempo Diperbarui' : 'Jatuh Tempo Dihapus'),
+            buildReceivableKeyboard(updated)
+          );
+        } else if (action === 'rb') {
+          await answerCallback(callbackId, 'Kembali');
+          await editTelegram(chatId, messageId, formatReceivableCard(rcv), buildReceivableKeyboard(rcv));
+        } else if (action === 'rk') {
           const nextKind: 'business' | 'personal' = rcv.kind === 'business' ? 'personal' : 'business';
           const { error: updErr } = await supabase
             .from('receivables')

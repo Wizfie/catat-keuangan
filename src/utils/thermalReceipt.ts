@@ -1,11 +1,11 @@
 import { callReceiptAiEdge } from '../services/receiptAiClient';
 import { formatNumber, getCurrentTimeStr, getTodayDateStr } from './format';
 import {
+  compressImageForAi,
   extractAmountFromLine,
   extractDateFromText,
   extractTextFromInteraction,
   extractTimeFromText,
-  fileToBase64,
   runTesseractOcr,
 } from './receiptParser';
 
@@ -951,17 +951,14 @@ export async function parseScreenshotForThermal(
     };
   };
 
-  // 1) Preferred secure path: Supabase Edge Function `receipt-ai` (Gemini -> DeepSeek Vision)
+  // 1) Preferred secure path: Supabase Edge Function `receipt-ai` (Gemini Flash-Lite -> Carbon -> DeepSeek)
   if (mime.startsWith('image/')) {
-    const normalizedMime = ['image/jpeg', 'image/png', 'image/webp'].includes(mime.toLowerCase())
-      ? mime.toLowerCase()
-      : 'image/jpeg';
-    options.onProgress?.(20, 'Membaca dengan AI server (Gemini / DeepSeek)...');
-    const base64Data = await fileToBase64(file);
+    options.onProgress?.(15, 'Mengompresi & membaca dengan AI server...');
+    const prepared = await compressImageForAi(file, 1280, 0.82);
     const edgeRes = await callReceiptAiEdge({
       mode: 'thermal',
-      base64: base64Data,
-      mimeType: normalizedMime,
+      base64: prepared.base64,
+      mimeType: prepared.mimeType,
     });
     if (edgeRes.ok) {
       return mapParsedThermal(edgeRes.data as Parameters<typeof mapParsedThermal>[0], edgeRes.engine, edgeRes.engineLabel);
@@ -975,7 +972,7 @@ export async function parseScreenshotForThermal(
   const apiKey = options.geminiApiKey?.trim();
   if (apiKey && mime.startsWith('image/')) {
     options.onProgress?.(25, 'Membaca dengan AI Gemini...');
-    const base64Data = await fileToBase64(file);
+    const prepared = await compressImageForAi(file, 1280, 0.82);
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: {
@@ -984,14 +981,17 @@ export async function parseScreenshotForThermal(
         'Api-Revision': '2026-05-20',
       },
       body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-3.5-flash-lite',
         input: [
-          { type: 'image', data: base64Data, mime_type: mime },
+          { type: 'image', data: prepared.base64, mime_type: prepared.mimeType },
           {
             type: 'text',
             text: 'Ekstrak screenshot tagihan/struk (PLN, PDAM, AETRA, BPJS, atau pesanan Shopee/Tokopedia) untuk cetak thermal. Hapus informasi duplikat (misal Total Tagihan muncul dua kali, Tagihan diulang di Deskripsi, atau tombol SALIN). Untuk tagihan PPOB set kind=bill, masukkan field unik ke detail_rows (IDPEL/No. Pelanggan, Nama, Periode/BL/TH), taruh tagihan pokok di bill_amount, biaya admin di admin_fee.',
           },
         ],
+        generation_config: {
+          thinking_level: 'minimal',
+        },
         response_format: {
           type: 'text',
           mime_type: 'application/json',

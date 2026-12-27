@@ -92,20 +92,28 @@ export async function callReceiptAiEdge(params: {
   }
 
   try {
-    const res = await fetch(`${auth.url}/functions/v1/receipt-ai`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.accessToken}`,
-        apikey: auth.anonKey,
-      },
-      body: JSON.stringify({
-        mode: params.mode,
-        base64: params.base64,
-        mimeType: params.mimeType,
-        categoryList: params.categoryList ?? '',
-      }),
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 28_000);
+    let res: Response;
+    try {
+      res = await fetch(`${auth.url}/functions/v1/receipt-ai`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.accessToken}`,
+          apikey: auth.anonKey,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          mode: params.mode,
+          base64: params.base64,
+          mimeType: params.mimeType,
+          categoryList: params.categoryList ?? '',
+        }),
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
 
     const json = (await res.json().catch(() => null)) as
       | {
