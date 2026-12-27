@@ -498,7 +498,7 @@ async function extractWithOcrSpace(base64: string, mimeType: string, caption: st
   form.append('scale', 'true');
   form.append('detectOrientation', 'true');
 
-  const res = await fetch('https://api.ocr.space/parse/image', { method: 'POST', body: form });
+  const res = await fetchWithTimeout('https://api.ocr.space/parse/image', { method: 'POST', body: form }, 20_000);
   if (!res.ok) throw new Error(`OCR.space gagal (${res.status}).`);
   const json = (await res.json()) as {
     IsErroredOnProcessing?: boolean;
@@ -518,6 +518,64 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 18_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function makeTelegramTxId(chatId: number, messageId?: number): string {
+  if (typeof messageId === 'number' && Number.isFinite(messageId) && messageId > 0) {
+    const c = Math.abs(Math.trunc(chatId)).toString(36);
+    const m = Math.abs(Math.trunc(messageId)).toString(36);
+    return `tx_m${c}_${m}`;
+  }
+  return genTxId();
+}
+
+const seenUpdateIds = new Set<number>();
+
+/**
+ * Atomically claims a Telegram webhook update_id so Telegram's automatic retries
+ * (which fire ~60s later on slow responses) can NEVER process the same message twice.
+ */
+async function claimTelegramUpdate(update: Record<string, unknown>): Promise<boolean> {
+  const updateId = typeof update?.update_id === 'number' ? update.update_id : null;
+  if (updateId === null) return true;
+
+  if (seenUpdateIds.has(updateId)) {
+    return false;
+  }
+  seenUpdateIds.add(updateId);
+  if (seenUpdateIds.size > 500) {
+    const oldest = seenUpdateIds.values().next().value;
+    if (typeof oldest === 'number') seenUpdateIds.delete(oldest);
+  }
+
+  const msg = (update.message ?? (update.callback_query as Record<string, unknown> | undefined)?.message) as
+    | { chat?: { id?: number }; message_id?: number }
+    | undefined;
+  const chatId = typeof msg?.chat?.id === 'number' ? msg.chat.id : 0;
+  const messageId = typeof msg?.message_id === 'number' ? msg.message_id : null;
+
+  const { error } = await supabase
+    .from('telegram_processed_updates')
+    .insert({ update_id: updateId, chat_id: chatId, message_id: messageId });
+
+  if (!error) return true;
+  // 23505 = unique_violation -> already claimed/processed by another isolate or earlier retry!
+  if (error.code === '23505' || /duplicate key/i.test(error.message)) {
+    return false;
+  }
+  // If table does not exist yet, fall back gracefully to in-memory + deterministic txId dedup
+  console.warn('telegram_processed_updates insert warning:', error.message);
+  return true;
+}
+
 function parseJsonLoose(raw: string): Record<string, unknown> {
   const unfenced = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const parsed = JSON.parse(unfenced);
@@ -532,7 +590,7 @@ async function extractWithGemini(base64: string, mimeType: string, categoryNames
 
   // 1a) Primary: gemini-4-hydrogen via /v1beta/interactions (retry 1x on 503/429)
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    const res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Api-Revision': '2026-05-20' },
       body: JSON.stringify({
@@ -543,7 +601,7 @@ async function extractWithGemini(base64: string, mimeType: string, categoryNames
         ],
         response_format: { type: 'text', mime_type: 'application/json', schema: RECEIPT_SCHEMA },
       }),
-    });
+    }, 18_000);
     if (res.ok) {
       const data = (await res.json()) as { output_text?: string; steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }> };
       let rawJson = data.output_text ?? '';
@@ -570,7 +628,7 @@ async function extractWithGemini(base64: string, mimeType: string, categoryNames
   }
 
   // 1b) Fallback: gemini-2.5-flash via generateContent
-  const fbRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+  const fbRes = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
     body: JSON.stringify({
@@ -585,7 +643,7 @@ async function extractWithGemini(base64: string, mimeType: string, categoryNames
       ],
       generationConfig: { responseMimeType: 'application/json' },
     }),
-  });
+  }, 18_000);
   if (!fbRes.ok) throw new Error(`Gemini API error (${fbRes.status}): ${(await fbRes.text()).slice(0, 220)}`);
   const fbData = (await fbRes.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
   const fbRaw = (fbData.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('\n').trim();
@@ -597,9 +655,9 @@ async function extractWithAriaDeepSeek(base64: string, mimeType: string, categor
   const prompt = `Ekstrak data screenshot struk/bukti pembayaran ini dalam Rupiah bulat. Setiap item sertakan: name, qty, price (harga TOTAL baris dalam Rupiah bulat, bukan harga satuan), dan category_hint (pilih yang paling sesuai dari kategori tersedia). Caption pengguna: "${caption}". Kategori tersedia: ${categoryNames.join(', ')}.\n\nIkuti struktur JSON ini:\n${JSON.stringify(RECEIPT_SCHEMA)}`;
   let lastErr: unknown = new Error('DeepSeek Aria Router gagal.');
 
-  for (const model of DEEPSEEK_VISION_MODELS) {
+  for (const model of DEEPSEEK_VISION_MODELS.slice(0, 2)) {
     try {
-      const res = await fetch(`${ARIA_ROUTER_BASE_URL}/chat/completions`, {
+      const res = await fetchWithTimeout(`${ARIA_ROUTER_BASE_URL}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ARIA_ROUTER_API_KEY}` },
         body: JSON.stringify({
@@ -612,7 +670,7 @@ async function extractWithAriaDeepSeek(base64: string, mimeType: string, categor
             { role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } }] },
           ],
         }),
-      });
+      }, 18_000);
       if (!res.ok) {
         const errText = await res.text();
         lastErr = new Error(`${model} (${res.status}): ${errText.slice(0, 220)}`);
@@ -1432,6 +1490,13 @@ Deno.serve(async (req) => {
   const update = await req.json();
   const nowIso = new Date().toISOString();
 
+  // Deduplicate Telegram webhook retries immediately before doing any work
+  const claimed = await claimTelegramUpdate(update as Record<string, unknown>);
+  if (!claimed) {
+    console.log(`Skipping duplicate Telegram update_id=${update?.update_id}`);
+    return new Response('ok');
+  }
+
   if (update?.callback_query) {
     const cq = update.callback_query;
     const callbackId: string = cq.id;
@@ -1820,56 +1885,88 @@ Deno.serve(async (req) => {
   const supportedDoc = doc?.file_id && doc.mime_type && doc.mime_type.startsWith('image/');
 
   if (hasPhoto || supportedDoc) {
-    try {
-      const waitMsg = GEMINI_API_KEY
-        ? '🔍 Membaca screenshot (Gemini AI)...'
-        : ARIA_ROUTER_API_KEY
-          ? '🔍 Membaca screenshot (DeepSeek AI)...'
-          : '🔍 Membaca screenshot (OCR.space)...';
-      await sendTelegram(chatId, waitMsg);
-      const fileId = hasPhoto ? msg.photo[msg.photo.length - 1].file_id : doc!.file_id!;
-      const mimeType = hasPhoto ? 'image/jpeg' : doc!.mime_type!;
-      const fileName = hasPhoto ? `screenshot-${Date.now()}.jpg` : (doc!.file_name ?? 'screenshot.png');
-      const { base64 } = await downloadTelegramFile(fileId);
-      const parsed = await extractScreenshotSmart(base64, mimeType, catList.map((c) => c.name), text, today, nowTime);
-      const amount = Math.max(0, Math.round(Number(parsed.total_amount) || 0));
-      if (amount <= 0) {
-        await sendTelegram(chatId, `❌ Total nominal belum terbaca (${escHtml(parsed.engineLabel)}). Coba kirim screenshot yang lebih tajam atau ketik langsung mis. <code>kopi 18k gopay</code>.`);
-        return new Response('ok');
-      }
-      const txType: 'expense' | 'income' = parsed.transaction_type === 'income' ? 'income' : 'expense';
-      const matchedWallet = findWalletMatches(`${text} ${parsed.payment_method ?? ''}`, walletList)[0]?.wallet ?? walletList.find((w) => w.kind === 'asset') ?? walletList[0];
-      if (!matchedWallet) { await sendTelegram(chatId, '❌ Belum ada dompet aktif. Tambahkan dompet dulu di web app.'); return new Response('ok'); }
-      const { category: matchedCat, subCategory: matchedSub } = matchCategoryAndSub(`${parsed.category_hint ?? ''} ${parsed.merchant ?? ''} ${parsed.summary_note ?? ''}`, txType, catList);
-      const txId = genTxId();
-      const txDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : today;
-      const txTime = /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time! : nowTime;
-      const autoSplitGroups = buildAutoSplitGroups(parsed, txType, amount, catList);
-      const receiptMeta: ReceiptMeta = {
-        fileName,
-        mimeType,
-        summary: parsed.engineLabel,
-        ...(autoSplitGroups.length >= 2 ? { split_groups: autoSplitGroups } : {}),
-      };
-      const { error: txErr } = await supabase.from('transactions').insert({
-        id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null,
-        tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, items: parsed.items ?? [],
-        source: 'receipt', receipt_meta: receiptMeta, updated_at: nowIso,
-      });
-      if (txErr) throw new Error(txErr.message);
-      const updates = computeWalletDeltas(walletList, { type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null }, 1);
-      await applyWalletUpdates(updates, nowIso);
-      const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
-      const alertText = txType === 'expense' ? await computeBudgetAlertsText(userId, getPeriodMonthKeyForDate(txDate, cutoffDay), budgetList, catList, matchedCat?.id, matchedSub?.id, cutoffDay) : '';
-      const itemsLines = Array.isArray(parsed.items) && parsed.items.length ? `\n\n🧾 <b>Rincian Item:</b>\n${parsed.items.slice(0, 10).map((i) => `• ${i.qty}× ${escHtml(i.name)} — ${formatIDR(i.price)}`).join('\n')}` : '';
-      const splitHint = autoSplitGroups.length >= 2
-        ? `\n\n✂️ <i>Terdeteksi ${autoSplitGroups.length} kategori berbeda. Tekan <b>Split (${autoSplitGroups.length})</b> untuk memecah otomatis.</i>`
-        : '';
-      const txObj: TxRow = { id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null, tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, source: 'receipt', receipt_meta: receiptMeta };
-      await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, `Screenshot Dicatat (${parsed.engineLabel})`) + itemsLines + splitHint, buildTxKeyboard(txObj));
-    } catch (err) {
-      await sendTelegram(chatId, `❌ Gagal membaca screenshot: ${escHtml(err instanceof Error ? err.message : String(err))}`);
+    const txId = makeTelegramTxId(chatId, typeof msg.message_id === 'number' ? msg.message_id : undefined);
+    // Secondary idempotency guard: if this Telegram message was already recorded (even after split), skip!
+    const { data: existingDup } = await supabase
+      .from('transactions')
+      .select('id')
+      .eq('user_id', userId)
+      .in('id', [txId, `${txId}s0`])
+      .limit(1);
+    if (existingDup && existingDup.length > 0) {
+      console.log(`Skipping already-recorded receipt message ${txId}`);
+      return new Response('ok');
     }
+
+    const fileId = hasPhoto ? msg.photo[msg.photo.length - 1].file_id : doc!.file_id!;
+    const mimeType = hasPhoto ? 'image/jpeg' : doc!.mime_type!;
+    const fileName = hasPhoto ? `screenshot-${Date.now()}.jpg` : (doc!.file_name ?? 'screenshot.png');
+
+    const processPhotoJob = async () => {
+      try {
+        const waitMsg = GEMINI_API_KEY
+          ? '🔍 Membaca screenshot (Gemini AI)...'
+          : ARIA_ROUTER_API_KEY
+            ? '🔍 Membaca screenshot (DeepSeek AI)...'
+            : '🔍 Membaca screenshot (OCR.space)...';
+        await sendTelegram(chatId, waitMsg);
+        const { base64 } = await downloadTelegramFile(fileId);
+        const parsed = await extractScreenshotSmart(base64, mimeType, catList.map((c) => c.name), text, today, nowTime);
+        const amount = Math.max(0, Math.round(Number(parsed.total_amount) || 0));
+        if (amount <= 0) {
+          await sendTelegram(chatId, `❌ Total nominal belum terbaca (${escHtml(parsed.engineLabel)}). Coba kirim screenshot yang lebih tajam atau ketik langsung mis. <code>kopi 18k gopay</code>.`);
+          return;
+        }
+        const txType: 'expense' | 'income' = parsed.transaction_type === 'income' ? 'income' : 'expense';
+        const matchedWallet = findWalletMatches(`${text} ${parsed.payment_method ?? ''}`, walletList)[0]?.wallet ?? walletList.find((w) => w.kind === 'asset') ?? walletList[0];
+        if (!matchedWallet) { await sendTelegram(chatId, '❌ Belum ada dompet aktif. Tambahkan dompet dulu di web app.'); return; }
+        const { category: matchedCat, subCategory: matchedSub } = matchCategoryAndSub(`${parsed.category_hint ?? ''} ${parsed.merchant ?? ''} ${parsed.summary_note ?? ''}`, txType, catList);
+        const txDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date ?? '') ? parsed.date! : today;
+        const txTime = /^\d{2}:\d{2}$/.test(parsed.time ?? '') ? parsed.time! : nowTime;
+        const autoSplitGroups = buildAutoSplitGroups(parsed, txType, amount, catList);
+        const receiptMeta: ReceiptMeta = {
+          fileName,
+          mimeType,
+          summary: parsed.engineLabel,
+          ...(autoSplitGroups.length >= 2 ? { split_groups: autoSplitGroups } : {}),
+        };
+        const { error: txErr } = await supabase.from('transactions').insert({
+          id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null,
+          tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, items: parsed.items ?? [],
+          source: 'receipt', receipt_meta: receiptMeta, updated_at: nowIso,
+        });
+        if (txErr) {
+          if (txErr.code === '23505' || /duplicate key/i.test(txErr.message)) {
+            console.log(`Duplicate receipt insert blocked by PK: ${txId}`);
+            return;
+          }
+          throw new Error(txErr.message);
+        }
+        // Re-fetch latest wallet balance right before applying delta so concurrent ops never drift
+        const { data: freshWallets } = await supabase.from('wallets').select('*').eq('user_id', userId).eq('archived', false);
+        const activeWallets = ((freshWallets ?? walletList) as WalletRow[]);
+        const updates = computeWalletDeltas(activeWallets, { type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null }, 1);
+        await applyWalletUpdates(updates, nowIso);
+        const refreshed = activeWallets.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
+        const alertText = txType === 'expense' ? await computeBudgetAlertsText(userId, getPeriodMonthKeyForDate(txDate, cutoffDay), budgetList, catList, matchedCat?.id, matchedSub?.id, cutoffDay) : '';
+        const itemsLines = Array.isArray(parsed.items) && parsed.items.length ? `\n\n🧾 <b>Rincian Item:</b>\n${parsed.items.slice(0, 10).map((i) => `• ${i.qty}× ${escHtml(i.name)} — ${formatIDR(i.price)}`).join('\n')}` : '';
+        const splitHint = autoSplitGroups.length >= 2
+          ? `\n\n✂️ <i>Terdeteksi ${autoSplitGroups.length} kategori berbeda. Tekan <b>Split (${autoSplitGroups.length})</b> untuk memecah otomatis.</i>`
+          : '';
+        const txObj: TxRow = { id: txId, user_id: userId, type: txType, amount, wallet_id: matchedWallet.id, to_wallet_id: null, category_id: matchedCat?.id ?? null, sub_category_id: matchedSub?.id ?? null, tx_date: txDate, tx_time: txTime, note: parsed.summary_note || `Screenshot ${parsed.merchant}`, merchant: parsed.merchant, source: 'receipt', receipt_meta: receiptMeta };
+        await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, `Screenshot Dicatat (${parsed.engineLabel})`) + itemsLines + splitHint, buildTxKeyboard(txObj));
+      } catch (err) {
+        await sendTelegram(chatId, `❌ Gagal membaca screenshot: ${escHtml(err instanceof Error ? err.message : String(err))}`);
+      }
+    };
+
+    // Return 200 OK to Telegram immediately via EdgeRuntime.waitUntil so Telegram NEVER times out & retries!
+    const edgeRuntime = (globalThis as unknown as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (edgeRuntime?.waitUntil) {
+      edgeRuntime.waitUntil(processPhotoJob());
+      return new Response('ok');
+    }
+    await processPhotoJob();
     return new Response('ok');
   }
 
@@ -2082,12 +2179,19 @@ Deno.serve(async (req) => {
 
   const parsedRes = parseNaturalMessage(text, walletList, catList);
   if (parsedRes.ok) {
-    const p = parsedRes.data; const txId = genTxId();
+    const p = parsedRes.data;
+    const txId = makeTelegramTxId(chatId, typeof msg.message_id === 'number' ? msg.message_id : undefined);
     const { error: txErr } = await supabase.from('transactions').insert({
       id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null,
       category_id: p.category?.id ?? null, sub_category_id: p.subCategory?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, source: 'telegram', updated_at: nowIso,
     });
-    if (txErr) { await sendTelegram(chatId, `❌ Gagal menyimpan transaksi: ${escHtml(txErr.message)}`); return new Response('ok'); }
+    if (txErr) {
+      if (txErr.code === '23505' || /duplicate key/i.test(txErr.message)) {
+        return new Response('ok');
+      }
+      await sendTelegram(chatId, `❌ Gagal menyimpan transaksi: ${escHtml(txErr.message)}`);
+      return new Response('ok');
+    }
     const updates = computeWalletDeltas(walletList, { type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null }, 1);
     await applyWalletUpdates(updates, nowIso);
     const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });

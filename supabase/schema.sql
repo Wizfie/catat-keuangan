@@ -93,6 +93,17 @@ create table if not exists public.telegram_links (
   linked_at timestamptz not null default now()
 );
 
+-- Idempotency table for Telegram webhook retries (prevents duplicate receipt scans / wallet deductions)
+-- Accessed strictly by Edge Function service_role (RLS enabled with no client policies)
+create table if not exists public.telegram_processed_updates (
+  update_id bigint primary key,
+  chat_id bigint not null,
+  message_id bigint,
+  created_at timestamptz not null default now()
+);
+
+alter table public.telegram_processed_updates enable row level security;
+
 -- Indexes for fast queries & RLS lookups
 create index if not exists idx_wallets_user on public.wallets(user_id);
 create index if not exists idx_categories_user on public.categories(user_id);
