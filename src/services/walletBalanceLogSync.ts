@@ -159,6 +159,23 @@ export async function clearWalletBalanceLogsFromCloud(): Promise<void> {
   }
 }
 
+export async function clearWalletBalanceLogsForWalletFromCloud(walletId: string): Promise<void> {
+  try {
+    const client = getClient();
+    if (!client) return;
+    const { data } = await client.auth.getSession();
+    const userId = data.session?.user?.id;
+    if (!userId) return;
+    await client
+      .from('wallet_balance_logs')
+      .delete()
+      .eq('user_id', userId)
+      .eq('wallet_id', walletId);
+  } catch {
+    // ignore
+  }
+}
+
 export async function syncWalletBalanceLogsWithCloud(
   localLogs?: WalletBalanceLog[]
 ): Promise<{
