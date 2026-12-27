@@ -51,7 +51,14 @@ interface WalletRow { id: string; user_id: string; name: string; kind: 'asset' |
 interface CategoryRow { id: string; name: string; type: 'expense' | 'income'; sub_categories: SubCategoryRow[] | null; }
 interface BudgetRow { id: string; category_id: string; sub_category_id: string | null; month_key: string; limit_amount: number | string; alert_threshold: number | string; notify_telegram: boolean; }
 interface SplitGroup { label: string; amount: number; category_id: string | null; sub_category_id: string | null; items_note: string; }
-interface ReceiptMeta { fileName?: string; mimeType?: string; summary?: string; split_groups?: SplitGroup[]; }
+interface SuggestedCategoryMeta {
+  mode: 'new_category' | 'new_sub';
+  category_id?: string | null;
+  category_name: string;
+  sub_category_name?: string | null;
+  icon?: string;
+}
+interface ReceiptMeta { fileName?: string; mimeType?: string; summary?: string; split_groups?: SplitGroup[]; suggested_category?: SuggestedCategoryMeta; }
 interface TxRow { id: string; user_id: string; type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number | string; wallet_id: string; to_wallet_id: string | null; category_id: string | null; sub_category_id: string | null; tx_date: string; tx_time: string; note: string; merchant: string | null; source: string; receipt_meta?: ReceiptMeta | null; }
 interface ReceiptParsed {
   merchant: string;
@@ -291,14 +298,20 @@ function stripMatchedWord(text: string, matched: string): string {
   return text.replace(new RegExp(`(^|\\s)${matched.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'i'), ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
-function matchCategoryAndSub(text: string, txType: 'expense' | 'income', categories: CategoryRow[]) {
+function matchCategoryAndSub(text: string, txType: 'expense' | 'income', categories: CategoryRow[]): {
+  category?: CategoryRow;
+  subCategory?: SubCategoryRow;
+  confident: boolean;
+} {
   const lower = text.toLowerCase();
   const pool = categories.filter((c) => c.type === txType);
-  if (pool.length === 0) return {};
+  if (pool.length === 0) return { confident: false };
   for (const cat of pool) {
     for (const sub of Array.isArray(cat.sub_categories) ? cat.sub_categories : []) {
       const words = sub.name.toLowerCase().split(/[\s/&]+/).filter((w) => w.length >= 3);
-      if (lower.includes(sub.name.toLowerCase()) || words.some((w) => lower.includes(w))) return { category: cat, subCategory: sub };
+      if (lower.includes(sub.name.toLowerCase()) || words.some((w) => lower.includes(w))) {
+        return { category: cat, subCategory: sub, confident: true };
+      }
     }
   }
   for (const rule of KEYWORD_MAP) {
@@ -306,19 +319,21 @@ function matchCategoryAndSub(text: string, txType: 'expense' | 'income', categor
     if (rule.words.some((w) => new RegExp(`(?:^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`, 'i').test(lower))) {
       const cat = pool.find((c) => rule.catHints.some((h) => c.name.toLowerCase().includes(h))) ?? pool[0];
       const sub = (Array.isArray(cat.sub_categories) ? cat.sub_categories : []).find((s) => rule.subHints.some((h) => s.name.toLowerCase().includes(h)));
-      return { category: cat, subCategory: sub };
+      return { category: cat, subCategory: sub, confident: true };
     }
   }
   for (const cat of pool) {
     const firstWord = cat.name.toLowerCase().split(/[\s&/]+/)[0];
-    if (firstWord && firstWord.length >= 3 && lower.includes(firstWord)) return { category: cat };
+    if (firstWord && firstWord.length >= 3 && lower.includes(firstWord)) {
+      return { category: cat, confident: true };
+    }
   }
-  return { category: pool[0] };
+  return { category: pool[0], confident: false };
 }
 
 function capitalize(str: string): string { const s = str.trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
-interface ParsedTx { type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number; wallet: WalletRow; toWallet?: WalletRow; category?: CategoryRow; subCategory?: SubCategoryRow; note: string; }
+interface ParsedTx { type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number; wallet: WalletRow; toWallet?: WalletRow; category?: CategoryRow; subCategory?: SubCategoryRow; categoryConfident?: boolean; note: string; }
 
 function pickDefaultAssetWallet(wallets: WalletRow[]): WalletRow | undefined {
   const assets = wallets.filter((w) => w.kind === 'asset');
@@ -387,9 +402,9 @@ function parseNaturalMessage(rawText: string, wallets: WalletRow[], categories: 
   const chosenWallet = walletMatches[0]?.wallet ?? defaultAsset;
   let note = walletMatches[0] ? stripMatchedWord(cleaned, walletMatches[0].matched) : cleaned;
   note = note.replace(/\b(dari|pakai|via|di|ke)\s*$/i, '').trim();
-  const { category, subCategory } = matchCategoryAndSub(note || cleaned, txType, categories);
+  const { category, subCategory, confident } = matchCategoryAndSub(note || cleaned, txType, categories);
   if (!note) note = subCategory?.name ?? category?.name ?? (txType === 'income' ? 'Pemasukan' : 'Pengeluaran');
-  return { ok: true, data: { type: txType, amount: total, wallet: chosenWallet, category, subCategory, note: capitalize(note) } };
+  return { ok: true, data: { type: txType, amount: total, wallet: chosenWallet, category, subCategory, categoryConfident: confident, note: capitalize(note) } };
 }
 
 // =============================================================================
@@ -694,6 +709,286 @@ async function extractWithAriaDeepSeek(base64: string, mimeType: string, categor
     }
   }
   throw lastErr;
+}
+
+const AVAILABLE_CATEGORY_ICONS = [
+  'Utensils', 'Car', 'Zap', 'ShoppingBag', 'HeartPulse', 'Gamepad2', 'GraduationCap',
+  'Briefcase', 'Laptop', 'TrendingUp', 'Banknote', 'Landmark', 'Smartphone',
+  'CreditCard', 'Receipt', 'Wallet', 'PiggyBank', 'Home', 'Tag',
+] as const;
+
+const TEXT_CATEGORY_SCHEMA = {
+  type: 'object',
+  properties: {
+    category_id: { type: 'string' },
+    sub_category_id: { type: 'string' },
+    suggest_new: { type: 'string', enum: ['none', 'new_sub', 'new_category'] },
+    suggested_category_name: { type: 'string' },
+    suggested_sub_name: { type: 'string' },
+    suggested_icon: { type: 'string', enum: [...AVAILABLE_CATEGORY_ICONS] },
+  },
+  required: ['category_id', 'suggest_new'],
+};
+
+const HISTORY_STOP_WORDS = new Set([
+  'beli', 'bayar', 'uang', 'untuk', 'buat', 'dari', 'yang', 'dan', 'atau', 'dengan', 'pakai',
+  'via', 'di', 'ke', 'sama', 'tadi', 'hari', 'ini', 'bulan', 'kemarin', 'pengeluaran', 'pemasukan', 'transaksi',
+]);
+
+function extractMeaningfulTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !HISTORY_STOP_WORDS.has(w) && !/^\d+$/.test(w));
+}
+
+async function matchCategoryFromHistory(
+  userId: string,
+  note: string,
+  txType: 'expense' | 'income',
+  categories: CategoryRow[]
+): Promise<{ category: CategoryRow; subCategory?: SubCategoryRow } | null> {
+  const normNote = note.trim().toLowerCase();
+  const queryTokens = extractMeaningfulTokens(note);
+  if (!normNote || queryTokens.length === 0) return null;
+
+  const pool = categories.filter((c) => c.type === txType);
+  if (pool.length === 0) return null;
+
+  const { data: recentRows } = await supabase
+    .from('transactions')
+    .select('note, merchant, category_id, sub_category_id')
+    .eq('user_id', userId)
+    .eq('type', txType)
+    .not('category_id', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(80);
+
+  const rows = (recentRows ?? []) as Array<{
+    note?: string | null;
+    merchant?: string | null;
+    category_id?: string | null;
+    sub_category_id?: string | null;
+  }>;
+
+  let bestRow: (typeof rows)[number] | null = null;
+  let bestScore = 0;
+
+  for (const row of rows) {
+    const cat = pool.find((c) => c.id === row.category_id);
+    if (!cat) continue;
+    const rowNote = (row.note ?? '').trim().toLowerCase();
+    const rowMerch = (row.merchant ?? '').trim().toLowerCase();
+    if (rowNote === normNote || (rowMerch && rowMerch === normNote)) {
+      bestRow = row;
+      bestScore = 100;
+      break;
+    }
+    const rowTokens = new Set(extractMeaningfulTokens(`${rowNote} ${rowMerch}`));
+    if (rowTokens.size === 0) continue;
+    let overlap = 0;
+    for (const tok of queryTokens) {
+      if (rowTokens.has(tok)) overlap++;
+    }
+    if (overlap === 0) continue;
+    const ratio = overlap / Math.max(queryTokens.length, 1);
+    const score = overlap >= 2 || ratio >= 0.6 ? overlap * 10 + ratio * 10 : 0;
+    if (score > bestScore) {
+      bestScore = score;
+      bestRow = row;
+    }
+  }
+
+  if (!bestRow || bestScore < 10) return null;
+  const cat = pool.find((c) => c.id === bestRow!.category_id);
+  if (!cat) return null;
+  const sub = bestRow.sub_category_id
+    ? (Array.isArray(cat.sub_categories) ? cat.sub_categories : []).find((s) => s.id === bestRow!.sub_category_id)
+    : undefined;
+  return { category: cat, subCategory: sub };
+}
+
+async function classifyTransactionWithAi(
+  note: string,
+  amount: number,
+  txType: 'expense' | 'income',
+  categories: CategoryRow[]
+): Promise<{
+  category?: CategoryRow;
+  subCategory?: SubCategoryRow;
+  suggested?: SuggestedCategoryMeta;
+  usedAi: boolean;
+}> {
+  const pool = categories.filter((c) => c.type === txType);
+  if (pool.length === 0 || (!GEMINI_API_KEY && !ARIA_ROUTER_API_KEY)) {
+    return { usedAi: false };
+  }
+
+  const catalogLines = pool
+    .map((c) => {
+      const subs = (Array.isArray(c.sub_categories) ? c.sub_categories : [])
+        .map((s) => `${s.id}:${s.name}`)
+        .join(', ');
+      return `- ${c.id} | ${c.name}${subs ? ` [sub: ${subs}]` : ''}`;
+    })
+    .join('\n');
+
+  const prompt =
+    `Klasifikasikan transaksi ${txType === 'income' ? 'PEMASUKAN' : 'PENGELUARAN'} berikut ke daftar kategori user:\n` +
+    `Catatan: "${note}" | Nominal: Rp ${amount}\n\n` +
+    `Daftar kategori user (format id | nama [sub: id:nama]):\n${catalogLines}\n\n` +
+    `Aturan:\n` +
+    `1. Wajib isi category_id dengan ID kategori user yang PALING mendekati (harus persis dari daftar di atas).\n` +
+    `2. Isi sub_category_id jika ada sub-kategori yang benar-benar cocok (kosongkan "" jika tidak ada yang pas).\n` +
+    `3. Isi suggest_new:\n` +
+    `   - "none" jika kategori & sub-kategori yang ada sudah pas.\n` +
+    `   - "new_sub" jika kategori induk cocok tapi belum ada sub-kategori yang pas (isi suggested_sub_name singkat 1-3 kata Bahasa Indonesia).\n` +
+    `   - "new_category" HANYA jika tidak ada kategori user yang cocok secara topik (isi suggested_category_name 1-3 kata, opsional suggested_sub_name 1-2 kata, dan suggested_icon).\n` +
+    `4. Jangan rekomendasikan nama kategori/sub yang sudah ada di daftar user.`;
+
+  let rawResult: Record<string, unknown> | null = null;
+
+  if (GEMINI_API_KEY) {
+    try {
+      const res = await fetchWithTimeout(
+        'https://generativelanguage.googleapis.com/v1beta/interactions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': GEMINI_API_KEY,
+            'Api-Revision': '2026-05-20',
+          },
+          body: JSON.stringify({
+            model: 'gemini-3.5-flash-lite',
+            input: prompt,
+            generation_config: { thinking_level: 'minimal' },
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: TEXT_CATEGORY_SCHEMA,
+            },
+          }),
+        },
+        4_500
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          output_text?: string;
+          steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+        };
+        let rawJson = data.output_text ?? '';
+        if (!rawJson && Array.isArray(data.steps)) {
+          for (let i = data.steps.length - 1; i >= 0; i--) {
+            const step = data.steps[i];
+            if (step?.type === 'model_output' && Array.isArray(step.content)) {
+              rawJson = step.content.filter((c) => c.type === 'text' && c.text).map((c) => c.text).join('\n');
+              if (rawJson) break;
+            }
+          }
+        }
+        if (rawJson.trim()) rawResult = parseJsonLoose(rawJson);
+      }
+    } catch (err) {
+      console.warn('AI text categorize (Gemini) skipped:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  if (!rawResult && ARIA_ROUTER_API_KEY) {
+    try {
+      const res = await fetchWithTimeout(
+        `${ARIA_ROUTER_BASE_URL}/chat/completions`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ARIA_ROUTER_API_KEY}` },
+          body: JSON.stringify({
+            model: ARIA_ROUTER_MODEL || 'deepseek-flash',
+            reasoning_effort: 'low',
+            max_tokens: 250,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: 'Klasifikasikan transaksi Indonesia. Balas HANYA satu objek JSON valid.' },
+              { role: 'user', content: `${prompt}\n\nJSON Schema:\n${JSON.stringify(TEXT_CATEGORY_SCHEMA)}` },
+            ],
+          }),
+        },
+        5_500
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const str = String(data.choices?.[0]?.message?.content ?? '').trim();
+        if (str) rawResult = parseJsonLoose(str);
+      }
+    } catch (err) {
+      console.warn('AI text categorize (DeepSeek) skipped:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  if (!rawResult) return { usedAi: false };
+
+  const catId = String(rawResult.category_id ?? '').trim();
+  const subId = String(rawResult.sub_category_id ?? '').trim();
+  const matchedCat =
+    pool.find((c) => c.id === catId) ??
+    pool.find((c) => c.name.toLowerCase() === catId.toLowerCase()) ??
+    pool[0];
+  const matchedSub =
+    matchedCat && subId
+      ? (Array.isArray(matchedCat.sub_categories) ? matchedCat.sub_categories : []).find(
+          (s) => s.id === subId || s.name.toLowerCase() === subId.toLowerCase()
+        )
+      : undefined;
+
+  const suggestMode = String(rawResult.suggest_new ?? 'none').trim();
+  const rawCatName = titleCaseName(String(rawResult.suggested_category_name ?? '').slice(0, 28));
+  const rawSubName = titleCaseName(String(rawResult.suggested_sub_name ?? '').slice(0, 28));
+  const rawIcon = String(rawResult.suggested_icon ?? 'Tag').trim();
+  const safeIcon = (AVAILABLE_CATEGORY_ICONS as readonly string[]).includes(rawIcon) ? rawIcon : 'Tag';
+
+  let suggested: SuggestedCategoryMeta | undefined;
+  if (suggestMode === 'new_sub' && matchedCat && rawSubName) {
+    const existingSubs = Array.isArray(matchedCat.sub_categories) ? matchedCat.sub_categories : [];
+    const dupSub = existingSubs.some((s) => s.name.toLowerCase() === rawSubName.toLowerCase());
+    if (!dupSub) {
+      suggested = {
+        mode: 'new_sub',
+        category_id: matchedCat.id,
+        category_name: matchedCat.name,
+        sub_category_name: rawSubName,
+      };
+    }
+  } else if (suggestMode === 'new_category' && rawCatName) {
+    const dupCat = pool.find((c) => c.name.toLowerCase() === rawCatName.toLowerCase());
+    if (!dupCat) {
+      suggested = {
+        mode: 'new_category',
+        category_name: rawCatName,
+        sub_category_name: rawSubName || null,
+        icon: safeIcon,
+      };
+    } else if (rawSubName) {
+      const existingSubs = Array.isArray(dupCat.sub_categories) ? dupCat.sub_categories : [];
+      if (!existingSubs.some((s) => s.name.toLowerCase() === rawSubName.toLowerCase())) {
+        suggested = {
+          mode: 'new_sub',
+          category_id: dupCat.id,
+          category_name: dupCat.name,
+          sub_category_name: rawSubName,
+        };
+      }
+    }
+  }
+
+  return { category: matchedCat, subCategory: matchedSub, suggested, usedAi: true };
+}
+
+function genCatId(): string {
+  return `cat_${Date.now().toString(36)}${Math.floor(Math.random() * 100).toString(36)}`;
+}
+
+function genSubId(): string {
+  return `sub_${Date.now().toString(36)}${Math.floor(Math.random() * 100).toString(36)}`;
 }
 
 async function extractScreenshotSmart(base64: string, mimeType: string, categoryNames: string[], caption: string, defaultDate: string, defaultTime: string): Promise<ReceiptParsed> {
@@ -1007,6 +1302,21 @@ function buildTxKeyboard(tx: Pick<TxRow, 'id' | 'type' | 'receipt_meta'>): Inlin
     row1.push({ text: '✏️ Catatan', callback_data: mn });
   }
   const rows: InlineButton[][] = [];
+  if (tx.type === 'expense' || tx.type === 'income') {
+    const sug = tx.receipt_meta?.suggested_category;
+    if (sug) {
+      const ac = safeCallback(`ac:${tx.id}`);
+      if (ac) {
+        const sugLabel =
+          sug.mode === 'new_sub' && sug.sub_category_name
+            ? `${shortLabel(sug.category_name, 10)}/${shortLabel(sug.sub_category_name, 12)}`
+            : sug.sub_category_name
+              ? `${shortLabel(sug.category_name, 12)}/${shortLabel(sug.sub_category_name, 10)}`
+              : shortLabel(sug.category_name, 18);
+        rows.push([{ text: `➕ Buat Kategori: ${sugLabel}`, callback_data: ac }]);
+      }
+    }
+  }
   if (row1.length) rows.push(row1);
   if (row2.length) rows.push(row2);
   if (row3.length) rows.push(row3);
@@ -1043,7 +1353,11 @@ function formatTxCard(tx: TxRow, wallets: WalletRow[], categories: CategoryRow[]
   if (tx.type === 'debt_payment') return `💳 <b>${heading ?? 'Pembayaran Liabilitas'}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Rute: ${escHtml(wallet?.name ?? '-')} → ${escHtml(toWallet?.name ?? '-')}\n• Sisa utang: ${formatIDR(toWallet ? Number(toWallet.balance) : 0)}`;
   const balLabel = wallet ? (wallet.kind === 'liability' ? `utang ${formatIDR(Number(wallet.balance))}` : `sisa ${formatIDR(Number(wallet.balance))}`) : '';
   const catLabel = cat ? `${escHtml(cat.name)}${sub ? ` / ${escHtml(sub.name)}` : ''}` : '-';
-  return `${tx.type === 'income' ? '📈' : '✅'} <b>${heading ?? (tx.type === 'income' ? 'Pemasukan Tercatat' : 'Pengeluaran Tercatat')}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Catatan: ${escHtml(formatTxDisplayNote(tx))}\n• Dompet: ${escHtml(wallet?.name ?? '-')}${balLabel ? ` <i>(${balLabel})</i>` : ''}\n• Kategori: ${catLabel}${budgetAlert ? `\n${budgetAlert}` : ''}`;
+  const sug = tx.receipt_meta?.suggested_category;
+  const sugLine = sug
+    ? `\n💡 <i>Saran ${sug.mode === 'new_sub' ? 'sub-kategori' : 'kategori'} baru: <b>${escHtml(sug.category_name)}${sug.sub_category_name ? ` / ${escHtml(sug.sub_category_name)}` : ''}</b></i>`
+    : '';
+  return `${tx.type === 'income' ? '📈' : '✅'} <b>${heading ?? (tx.type === 'income' ? 'Pemasukan Tercatat' : 'Pengeluaran Tercatat')}</b>\n• Nominal: <b>${formatIDR(amount)}</b>\n• Catatan: ${escHtml(formatTxDisplayNote(tx))}\n• Dompet: ${escHtml(wallet?.name ?? '-')}${balLabel ? ` <i>(${balLabel})</i>` : ''}\n• Kategori: ${catLabel}${sugLine}${budgetAlert ? `\n${budgetAlert}` : ''}`;
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -1844,8 +2158,11 @@ Deno.serve(async (req) => {
       } else if (action === 'sc' && targetId) {
         const nextCat = catList.find((c) => c.id === targetId);
         if (!nextCat) { await answerCallback(callbackId, 'Kategori tidak ditemukan.', true); return new Response('ok'); }
-        await supabase.from('transactions').update({ category_id: nextCat.id, sub_category_id: null, updated_at: nowIso }).eq('id', tx.id).eq('user_id', userId);
-        const updatedTx: TxRow = { ...tx, category_id: nextCat.id, sub_category_id: null };
+        const strippedMeta: ReceiptMeta | null = tx.receipt_meta ? { ...tx.receipt_meta } : null;
+        if (strippedMeta) delete strippedMeta.suggested_category;
+        const cleanMeta = strippedMeta && Object.keys(strippedMeta).length > 0 ? strippedMeta : null;
+        await supabase.from('transactions').update({ category_id: nextCat.id, sub_category_id: null, receipt_meta: cleanMeta, updated_at: nowIso }).eq('id', tx.id).eq('user_id', userId);
+        const updatedTx: TxRow = { ...tx, category_id: nextCat.id, sub_category_id: null, receipt_meta: cleanMeta };
         const subs = Array.isArray(nextCat.sub_categories) ? nextCat.sub_categories : [];
         if (subs.length > 0) {
           const items: InlineButton[] = [];
@@ -1937,6 +2254,129 @@ Deno.serve(async (req) => {
             `Saat ini: <i>${escHtml(tx.merchant || tx.note)}</i>\n\n` +
             `Ketik catatan baru dengan membalas pesan ini:\n<code>[#${tx.id}]</code>`,
           { force_reply: true, selective: true, input_field_placeholder: 'Contoh: Token Listrik PLN' }
+        );
+      } else if (action === 'ac') {
+        const sug = tx.receipt_meta?.suggested_category;
+        if (!sug || (tx.type !== 'expense' && tx.type !== 'income')) {
+          await answerCallback(callbackId, 'Saran kategori sudah tidak berlaku.', true);
+          return new Response('ok');
+        }
+        const txKind: 'expense' | 'income' = tx.type;
+        let finalCatId: string | null = null;
+        let finalSubId: string | null = null;
+        let finalLabel = sug.category_name;
+        let updatedCats = [...catList];
+
+        if (sug.mode === 'new_sub' && sug.sub_category_name) {
+          const parent =
+            catList.find((c) => c.id === sug.category_id && c.type === txKind) ??
+            catList.find((c) => c.name.toLowerCase() === sug.category_name.toLowerCase() && c.type === txKind);
+          if (!parent) {
+            await answerCallback(callbackId, 'Kategori induk tidak ditemukan.', true);
+            return new Response('ok');
+          }
+          const curSubs = Array.isArray(parent.sub_categories) ? parent.sub_categories : [];
+          const existingSub = curSubs.find((s) => s.name.toLowerCase() === sug.sub_category_name!.toLowerCase());
+          if (existingSub) {
+            finalCatId = parent.id;
+            finalSubId = existingSub.id;
+          } else {
+            const newSub: SubCategoryRow = { id: genSubId(), name: sug.sub_category_name };
+            const nextSubs = [...curSubs, newSub];
+            const { error: cErr } = await supabase
+              .from('categories')
+              .update({ sub_categories: nextSubs })
+              .eq('id', parent.id)
+              .eq('user_id', userId);
+            if (cErr) throw new Error(cErr.message);
+            finalCatId = parent.id;
+            finalSubId = newSub.id;
+            updatedCats = catList.map((c) => (c.id === parent.id ? { ...c, sub_categories: nextSubs } : c));
+          }
+          finalLabel = `${parent.name} / ${sug.sub_category_name}`;
+        } else {
+          // mode === 'new_category'
+          const existingCat = catList.find(
+            (c) => c.name.toLowerCase() === sug.category_name.toLowerCase() && c.type === txKind
+          );
+          if (existingCat) {
+            finalCatId = existingCat.id;
+            if (sug.sub_category_name) {
+              const curSubs = Array.isArray(existingCat.sub_categories) ? existingCat.sub_categories : [];
+              const exSub = curSubs.find((s) => s.name.toLowerCase() === sug.sub_category_name!.toLowerCase());
+              if (exSub) {
+                finalSubId = exSub.id;
+              } else {
+                const newSub: SubCategoryRow = { id: genSubId(), name: sug.sub_category_name };
+                const nextSubs = [...curSubs, newSub];
+                const { error: cErr } = await supabase
+                  .from('categories')
+                  .update({ sub_categories: nextSubs })
+                  .eq('id', existingCat.id)
+                  .eq('user_id', userId);
+                if (cErr) throw new Error(cErr.message);
+                finalSubId = newSub.id;
+                updatedCats = catList.map((c) => (c.id === existingCat.id ? { ...c, sub_categories: nextSubs } : c));
+              }
+              finalLabel = `${existingCat.name} / ${sug.sub_category_name}`;
+            } else {
+              finalLabel = existingCat.name;
+            }
+          } else {
+            const newCatId = genCatId();
+            const newSub = sug.sub_category_name ? { id: genSubId(), name: sug.sub_category_name } : null;
+            const newSubList = newSub ? [newSub] : [];
+            const { error: insCatErr } = await supabase.from('categories').insert({
+              id: newCatId,
+              user_id: userId,
+              name: sug.category_name,
+              type: txKind,
+              icon: sug.icon || 'Tag',
+              color: txKind === 'income' ? '#10b981' : '#2563eb',
+              sub_categories: newSubList,
+            });
+            if (insCatErr) throw new Error(insCatErr.message);
+            finalCatId = newCatId;
+            finalSubId = newSub?.id ?? null;
+            updatedCats = [
+              ...catList,
+              { id: newCatId, name: sug.category_name, type: txKind, sub_categories: newSubList },
+            ];
+            finalLabel = newSub ? `${sug.category_name} / ${newSub.name}` : sug.category_name;
+          }
+        }
+
+        const nextMeta: ReceiptMeta | null = tx.receipt_meta ? { ...tx.receipt_meta } : null;
+        if (nextMeta) delete nextMeta.suggested_category;
+        const cleanMeta = nextMeta && Object.keys(nextMeta).length > 0 ? nextMeta : null;
+
+        await supabase
+          .from('transactions')
+          .update({
+            category_id: finalCatId,
+            sub_category_id: finalSubId,
+            receipt_meta: cleanMeta,
+            updated_at: nowIso,
+          })
+          .eq('id', tx.id)
+          .eq('user_id', userId);
+
+        const updatedTx: TxRow = {
+          ...tx,
+          category_id: finalCatId,
+          sub_category_id: finalSubId,
+          receipt_meta: cleanMeta,
+        };
+        const alertText =
+          updatedTx.type === 'expense'
+            ? await computeBudgetAlertsText(userId, updatedTx.tx_date.slice(0, 7), budgetList, updatedCats, finalCatId, finalSubId)
+            : '';
+        await answerCallback(callbackId, `Dibuat: ${finalLabel}`);
+        await editTelegram(
+          chatId,
+          messageId,
+          formatTxCard(updatedTx, walletList, updatedCats, alertText, `Kategori Baru → ${escHtml(finalLabel)}`),
+          buildTxKeyboard(updatedTx)
         );
       } else if (action === 'bk') {
         await answerCallback(callbackId);
@@ -2387,10 +2827,35 @@ Deno.serve(async (req) => {
   const parsedRes = parseNaturalMessage(text, walletList, catList);
   if (parsedRes.ok) {
     const p = parsedRes.data;
+    let finalCat = p.category;
+    let finalSub = p.subCategory;
+    let suggestedCat: SuggestedCategoryMeta | undefined;
+    let aiTagged = false;
+
+    // Hybrid 3-tier categorization for expense/income when local keywords didn't confidently match:
+    // 1) Learn from user's own recent history (0ms AI cost)
+    // 2) Fast AI text classification + optional new category/sub suggestion (~0.5-1s)
+    if ((p.type === 'expense' || p.type === 'income') && !p.categoryConfident && p.note) {
+      const fromHist = await matchCategoryFromHistory(userId, p.note, p.type, catList);
+      if (fromHist) {
+        finalCat = fromHist.category;
+        finalSub = fromHist.subCategory;
+      } else {
+        const aiCls = await classifyTransactionWithAi(p.note, p.amount, p.type, catList);
+        if (aiCls.usedAi && aiCls.category) {
+          finalCat = aiCls.category;
+          finalSub = aiCls.subCategory;
+          suggestedCat = aiCls.suggested;
+          aiTagged = true;
+        }
+      }
+    }
+
+    const receiptMeta: ReceiptMeta | null = suggestedCat ? { suggested_category: suggestedCat } : null;
     const txId = makeTelegramTxId(chatId, typeof msg.message_id === 'number' ? msg.message_id : undefined);
     const { error: txErr } = await supabase.from('transactions').insert({
       id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null,
-      category_id: p.category?.id ?? null, sub_category_id: p.subCategory?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, source: 'telegram', updated_at: nowIso,
+      category_id: finalCat?.id ?? null, sub_category_id: finalSub?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, source: 'telegram', receipt_meta: receiptMeta, updated_at: nowIso,
     });
     if (txErr) {
       if (txErr.code === '23505' || /duplicate key/i.test(txErr.message)) {
@@ -2402,9 +2867,12 @@ Deno.serve(async (req) => {
     const updates = computeWalletDeltas(walletList, { type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null }, 1);
     await applyWalletUpdates(updates, nowIso);
     const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
-    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, monthKey, budgetList, catList, p.category?.id, p.subCategory?.id, cutoffDay) : '';
-    const txObj: TxRow = { id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null, category_id: p.category?.id ?? null, sub_category_id: p.subCategory?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, merchant: null, source: 'telegram' };
-    await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText), buildTxKeyboard(txObj));
+    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, monthKey, budgetList, catList, finalCat?.id, finalSub?.id, cutoffDay) : '';
+    const txObj: TxRow = { id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null, category_id: finalCat?.id ?? null, sub_category_id: finalSub?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, merchant: null, source: 'telegram', receipt_meta: receiptMeta };
+    const heading = aiTagged
+      ? (p.type === 'income' ? 'Pemasukan Tercatat (AI)' : 'Pengeluaran Tercatat (AI)')
+      : undefined;
+    await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, heading), buildTxKeyboard(txObj));
     return new Response('ok');
   }
 
