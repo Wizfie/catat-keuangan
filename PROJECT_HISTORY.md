@@ -7,7 +7,7 @@ File ini menyimpan ringkasan progres, keputusan penting, dan langkah berikutnya 
 ---
 
 ## 2026-12-29 — Merge Piutang Telegram, Detail Full-Screen & Alert Jatuh Tempo Otomatis
-- **Status:** Selesai (menunggu deploy Edge Function `telegram-bot` & commit Git)
+- **Status:** Selesai (Edge Function `telegram-bot` sudah di-deploy ke **v27**; menunggu commit Git)
 - **Perubahan:**
   - **Telegram Bot (`supabase/functions/telegram-bot/index.ts`):** input `piutang ...` kini otomatis **menggabungkan (merge)** ke piutang aktif yang memiliki `kind` dan nama pelanggan (`counterparty`) sama (case-insensitive): menambah `amount`, menggabungkan `description` via helper modul `appendReceivableDescription`, memperbarui `due_date` jika diisi, menghitung ulang `status`, dan memperbarui `updated_at` tanpa insert duplikat.
   - **Detail Piutang Full-Screen (`src/views/ReceivablesView.tsx`):** tampilan detail per pelanggan diubah dari modal/bottom-sheet menjadi halaman penuh (`fixed inset-0 z-50 flex flex-col bg-white`) dengan header sticky (`Kembali`, badge jenis & status), konten scrollable `max-w-3xl`, kompatibel `html.dark`, feedback inline, dan banner peringatan otomatis saat jatuh tempo hari ini / lewat tempo lengkap dengan tombol **Kirim Alert TG**.
@@ -17,8 +17,8 @@ File ini menyimpan ringkasan progres, keputusan penting, dan langkah berikutnya 
 - **Verifikasi:**
   - `npm test`: **2 passed (2), 26 passed (26)** (`finance.test.ts`, `syncReconcile.test.ts`).
   - `npm run build` (`tsc -b && vite build`): **sukses (exit code 0)**.
+  - Deploy Edge Function `telegram-bot` (`rccsslajopljcyaxrtor` · production): **v26 → v27**, status `ACTIVE`, `verify_jwt: false` (terverifikasi via `list_edge_functions`).
 - **Next Steps:**
-  - Deploy ulang Edge Function `telegram-bot` ke Supabase (`supabase functions deploy telegram-bot --no-verify-jwt`) agar logika merge aktif di server.
   - Uji langsung di Telegram (`piutang ...` dengan nama pelanggan yang sama) dan cek tampilan detail full-screen di mobile/desktop.
   - Commit perubahan ke Git bila sudah sesuai.
 
