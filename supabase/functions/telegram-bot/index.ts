@@ -1659,6 +1659,15 @@ function parseCreateReceivableMessage(
   return { ok: true, kind, amount: total, counterparty, description, dueDate };
 }
 
+function appendReceivableDescription(prev: string, extra: string): string {
+  const p = prev.trim();
+  const e = extra.trim();
+  if (!e) return p;
+  if (!p) return e;
+  if (p.toLowerCase().includes(e.toLowerCase())) return p;
+  return `${p} · ${e}`.slice(0, 220);
+}
+
 function formatReceivableCard(r: ReceivableRow, heading?: string): string {
   const amt = Math.round(Number(r.amount) || 0);
   const paid = Math.round(Number(r.paid_amount) || 0);
@@ -2657,13 +2666,69 @@ Deno.serve(async (req) => {
     return new Response('ok');
   }
 
-  // Create Receivable via chat: "piutang 150rb Pak Budi token pln" or "piutang pribadi 100rb Andi pinjam makan"
+  // Create or Merge Receivable via chat: "piutang 150rb Pak Budi token pln" or "piutang pribadi 100rb Andi pinjam makan"
   if (/^(?:\/)?piutang\b\s+.+/i.test(text)) {
     const parsedRcv = parseCreateReceivableMessage(text, today);
     if (!parsedRcv.ok) {
       await sendTelegram(chatId, `❌ ${parsedRcv.error}`);
       return new Response('ok');
     }
+
+    // Check existing active receivable with the same kind and customer name (case-insensitive)
+    const normName = parsedRcv.counterparty.trim().toLowerCase();
+    const { data: existingRows } = await supabase
+      .from('receivables')
+      .select('id, kind, counterparty, description, amount, paid_amount, payments, status, start_date, due_date')
+      .eq('user_id', userId)
+      .eq('kind', parsedRcv.kind)
+      .neq('status', 'settled')
+      .order('updated_at', { ascending: false });
+
+    const existingMatch = ((existingRows ?? []) as ReceivableRow[]).find(
+      (r) => r.counterparty.trim().toLowerCase() === normName
+    );
+
+    if (existingMatch) {
+      const prevAmt = Math.max(0, Math.round(Number(existingMatch.amount) || 0));
+      const prevPaid = Math.max(0, Math.round(Number(existingMatch.paid_amount) || 0));
+      const nextAmt = prevAmt + parsedRcv.amount;
+      const nextDesc = appendReceivableDescription(existingMatch.description ?? '', parsedRcv.description);
+      const nextDueDate = parsedRcv.dueDate || existingMatch.due_date || null;
+      const nextStatus: 'open' | 'partial' | 'settled' =
+        prevPaid >= nextAmt && nextAmt > 0 ? 'settled' : prevPaid > 0 ? 'partial' : 'open';
+
+      const { error: updErr } = await supabase
+        .from('receivables')
+        .update({
+          amount: nextAmt,
+          description: nextDesc,
+          due_date: nextDueDate,
+          status: nextStatus,
+          updated_at: nowIso,
+        })
+        .eq('id', existingMatch.id)
+        .eq('user_id', userId);
+
+      if (updErr) {
+        await sendTelegram(chatId, `❌ Gagal menambah piutang: ${escHtml(updErr.message)}`);
+        return new Response('ok');
+      }
+
+      const merged: ReceivableRow = {
+        ...existingMatch,
+        amount: nextAmt,
+        description: nextDesc,
+        due_date: nextDueDate,
+        status: nextStatus,
+      };
+      await sendTelegram(
+        chatId,
+        formatReceivableCard(merged, `Piutang Ditambah +${formatIDR(parsedRcv.amount)}`),
+        buildReceivableKeyboard(merged)
+      );
+      return new Response('ok');
+    }
+
     const rcvId = genRcvId();
     const { error: insErr } = await supabase.from('receivables').insert({
       id: rcvId,

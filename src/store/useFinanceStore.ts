@@ -138,6 +138,7 @@ interface FinanceStore {
   markReminderDoneThisMonth: (id: string) => void;
 
   // Alerts
+  addAlert: (input: Omit<AlertItem, 'id' | 'read' | 'createdAt'> & { id?: string; createdAt?: string }) => void;
   markAllAlertsRead: () => void;
   dismissAlert: (id: string) => void;
 
@@ -768,6 +769,21 @@ export const useFinanceStore = create<FinanceStore>()(
         const updated = get().reminders.find((r) => r.id === id);
         if (updated) queueAwareUpsert(get, set, 'reminders', updated);
       },
+
+      addAlert: (input) =>
+        set((s) => {
+          const id = input.id ?? generateId('alrt');
+          if (s.alerts.some((a) => a.id === id)) return s;
+          const item: AlertItem = {
+            ...input,
+            id,
+            read: false,
+            createdAt: input.createdAt ?? new Date().toISOString(),
+          };
+          return {
+            alerts: [item, ...s.alerts].slice(0, 30),
+          };
+        }),
 
       markAllAlertsRead: () =>
         set((s) => ({

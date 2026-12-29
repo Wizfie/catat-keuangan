@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   Briefcase,
   CheckCircle2,
@@ -1172,7 +1173,7 @@ export function ReceivablesView({
         </>
       )}
 
-      {/* Receivable Detail & Historical Modal / Sheet */}
+      {/* Receivable Detail & Historical Full-Screen Page */}
       {detailItem && (() => {
         const remaining = getReceivableRemaining(detailItem);
         const pct =
@@ -1181,23 +1182,31 @@ export function ReceivablesView({
             : 0;
         const overdue = isReceivableOverdue(detailItem);
         const dueDelta = detailItem.dueDate ? daysUntil(detailItem.dueDate) : null;
+        const isDueToday = detailItem.status !== 'settled' && !overdue && dueDelta === 0;
+        const showDueWarning = detailItem.status !== 'settled' && (overdue || isDueToday);
         const isPaying = payingId === detailItem.id;
         const isAddingDebt = addingDebtId === detailItem.id;
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
-            onClick={() => setDetailItemId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detail piutang ${detailItem.counterparty}`}
+            className="fixed inset-0 z-50 flex flex-col bg-white overflow-hidden"
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-zinc-200 bg-white p-4 pb-6 shadow-xl sm:rounded-xl sm:p-5 space-y-4"
-            >
-              <div className="mx-auto h-1 w-10 rounded-full bg-zinc-200 sm:hidden" />
+            {/* Sticky Top Header */}
+            <header className="sticky top-0 z-10 shrink-0 border-b border-zinc-200 bg-white pt-[var(--safe-top)]">
+              <div className="mx-auto flex w-full max-w-3xl items-start gap-3 px-4 py-3 sm:px-6 sm:py-4">
+                <button
+                  type="button"
+                  onClick={() => setDetailItemId(null)}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                >
+                  <ArrowLeft size={15} />
+                  <span>Kembali</span>
+                </button>
 
-              {/* Header */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <h3 className="truncate text-base font-semibold text-zinc-950">
                       {detailItem.counterparty}
@@ -1219,6 +1228,10 @@ export function ReceivablesView({
                       <span className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
                         Lewat {Math.abs(dueDelta ?? 0)} hr
                       </span>
+                    ) : isDueToday ? (
+                      <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        Jatuh tempo hari ini
+                      </span>
                     ) : detailItem.status === 'partial' ? (
                       <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
                         Sebagian
@@ -1226,360 +1239,431 @@ export function ReceivablesView({
                     ) : null}
                   </div>
                   {detailItem.description && (
-                    <p className="mt-1 text-xs text-zinc-500">{detailItem.description}</p>
+                    <p className="mt-1 line-clamp-2 text-xs text-zinc-500">
+                      {detailItem.description}
+                    </p>
                   )}
                 </div>
+
                 <button
                   type="button"
                   onClick={() => setDetailItemId(null)}
-                  className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                  className="shrink-0 rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
                   aria-label="Tutup detail"
                 >
-                  <X size={16} />
+                  <X size={18} />
                 </button>
               </div>
+            </header>
 
-              {/* Amount Summary Strip */}
-              <div className="grid grid-cols-3 gap-2 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
-                <div>
-                  <p className="text-[10px] font-medium text-zinc-500">Total</p>
-                  <p className="mt-0.5 text-xs font-semibold text-zinc-900 tabular-nums sm:text-sm">
-                    {formatIDR(detailItem.amount)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] font-medium text-zinc-500">Terbayar</p>
-                  <p className="mt-0.5 text-xs font-semibold text-emerald-600 tabular-nums sm:text-sm">
-                    {formatIDR(detailItem.paidAmount)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] font-medium text-zinc-500">Sisa</p>
-                  <p
-                    className={`mt-0.5 text-xs font-bold tabular-nums sm:text-sm ${
-                      detailItem.status === 'settled'
-                        ? 'text-emerald-600'
-                        : overdue
-                          ? 'text-rose-600'
-                          : 'text-blue-600'
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-3xl p-4 pb-[calc(2rem+var(--safe-bottom))] sm:p-6 sm:pb-10 space-y-5">
+                {/* Auto Overdue / Due-Today Warning Banner */}
+                {showDueWarning && (
+                  <div
+                    role="alert"
+                    className={`flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                      overdue
+                        ? 'border-rose-200 bg-rose-50 text-rose-900'
+                        : 'border-amber-200 bg-amber-50 text-amber-900'
                     }`}
                   >
-                    {formatIDR(remaining)}
-                  </p>
-                </div>
-              </div>
-
-              {/* Progress & Dates */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>
-                    Mulai {formatDateID(detailItem.startDate)}
-                    {detailItem.dueDate && (
-                      <>
-                        {' · '}
-                        <span className={overdue ? 'font-medium text-rose-600' : ''}>
-                          Tempo {formatDateID(detailItem.dueDate)}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  <span className="font-semibold tabular-nums text-zinc-700">{pct}%</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      detailItem.status === 'settled' ? 'bg-emerald-500' : 'bg-blue-600'
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Quick Actions inside Detail */}
-              <div className="flex flex-wrap items-center gap-2">
-                {detailItem.status !== 'settled' && (
-                  <>
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle
+                        size={18}
+                        className={`mt-0.5 shrink-0 ${overdue ? 'text-rose-700' : 'text-amber-700'}`}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold">
+                          {overdue
+                            ? `Piutang melewati jatuh tempo ${Math.abs(dueDelta ?? 0)} hari`
+                            : 'Jatuh tempo hari ini!'}
+                        </p>
+                        <p className={`mt-0.5 text-[11px] ${overdue ? 'text-rose-800' : 'text-amber-800'}`}>
+                          {detailItem.dueDate ? `Tempo ${formatDateID(detailItem.dueDate)} · ` : ''}
+                          Sisa tagihan <span className="font-semibold tabular-nums">{formatIDR(remaining)}</span>.
+                          Kirim pengingat ke Telegram untuk menindaklanjuti.
+                        </p>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleQuickSettle(detailItem)}
-                      className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
-                    >
-                      <CheckCircle2 size={14} /> Lunasi ({formatIDR(remaining)})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => (isPaying ? setPayingId(null) : openPayDialog(detailItem))}
-                      className={`inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium transition ${
-                        isPaying
-                          ? 'border-blue-300 bg-blue-50 text-blue-700'
-                          : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                      onClick={() => void handleSendTelegramAlert(detailItem.id)}
+                      disabled={alertBusyId !== null}
+                      className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition disabled:opacity-60 ${
+                        overdue
+                          ? 'border-rose-200 bg-white text-rose-700 hover:bg-zinc-50'
+                          : 'border-amber-200 bg-white text-amber-800 hover:bg-zinc-50'
                       }`}
                     >
-                      Cicil
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => (isAddingDebt ? setAddingDebtId(null) : openAddDebtDialog(detailItem))}
-                  className={`inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium transition ${
-                    isAddingDebt
-                      ? 'border-amber-300 bg-amber-50 text-amber-800'
-                      : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-                  }`}
-                >
-                  <Plus size={13} /> Utang
-                </button>
-                {detailItem.status !== 'settled' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSendTelegramAlert(detailItem.id)}
-                    disabled={alertBusyId !== null}
-                    title="Kirim pengingat tagihan ke Telegram"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-blue-600 hover:bg-blue-50 disabled:opacity-50"
-                    aria-label="Kirim pengingat Telegram"
-                  >
-                    {alertBusyId === detailItem.id ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <Send size={13} />
-                    )}
-                  </button>
-                )}
-              </div>
-
-              {/* Inline Cicil (Partial Payment) Form inside Detail */}
-              {isPaying && (
-                <form
-                  onSubmit={(e) => handleConfirmPayment(e, detailItem)}
-                  className="space-y-2.5 rounded-lg border border-blue-200 bg-blue-50/40 p-3"
-                >
-                  <p className="text-[11px] font-semibold text-blue-900">Catat Cicilan / Bayar Sebagian</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="min-w-0">
-                      <label className="mb-1 block text-[10px] font-medium text-zinc-600">
-                        Nominal Cicil (Rp)
-                      </label>
-                      <CurrencyInput
-                        required
-                        value={payAmountDigits}
-                        onChangeDigits={setPayAmountDigits}
-                        placeholder={String(remaining)}
-                        className={`${inputCls} tabular-nums`}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="mb-1 block text-[10px] font-medium text-zinc-600">
-                        Tanggal Bayar
-                      </label>
-                      <input
-                        type="date"
-                        value={payDate}
-                        onChange={(e) => setPayDate(e.target.value)}
-                        className={`${inputCls} min-w-0 max-w-full appearance-none`}
-                      />
-                    </div>
-                  </div>
-                  <input
-                    value={payNote}
-                    onChange={(e) => setPayNote(e.target.value)}
-                    placeholder="Catatan cicilan (opsional)"
-                    className={inputCls}
-                  />
-                  {detailItem.kind === 'personal' && assetWallets.length > 0 && (
-                    <div className="space-y-2">
-                      <label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
-                        <input
-                          type="checkbox"
-                          checked={affectWalletOnPay}
-                          onChange={(e) => setAffectWalletOnPay(e.target.checked)}
-                          className="rounded border-zinc-300 text-blue-600"
-                        />
-                        Catat ke Dompet Pribadi (tambah saldo dompet)
-                      </label>
-                      {affectWalletOnPay && (
-                        <Select
-                          value={payWalletId}
-                          onChange={setPayWalletId}
-                          options={walletOptions}
-                          ariaLabel="Pilih dompet penerima pelunasan"
-                        />
+                      {alertBusyId === detailItem.id ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Send size={13} />
                       )}
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPayingId(null)}
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      className="h-8 rounded-md bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700"
-                    >
-                      Simpan Cicilan
+                      <span>Kirim Alert TG</span>
                     </button>
                   </div>
-                </form>
-              )}
+                )}
 
-              {/* Inline Add-Debt Form inside Detail */}
-              {isAddingDebt && (
-                <form
-                  onSubmit={(e) => handleConfirmAddDebt(e, detailItem)}
-                  className="space-y-2.5 rounded-lg border border-amber-200 bg-amber-50/50 p-3"
-                >
-                  <p className="text-[11px] font-semibold text-amber-900">
-                    Tambah Utang untuk {detailItem.counterparty}
+                {feedback && (
+                  <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                    {feedback}
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="min-w-0">
-                      <label className="mb-1 block text-[10px] font-medium text-zinc-600">
-                        Tambahan (Rp)
-                      </label>
-                      <CurrencyInput
-                        required
-                        value={addDebtDigits}
-                        onChangeDigits={setAddDebtDigits}
-                        placeholder="100.000"
-                        className={`${inputCls} tabular-nums`}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="mb-1 block text-[10px] font-medium text-zinc-600">
-                        Jatuh Tempo (Opsional)
-                      </label>
-                      <input
-                        type="date"
-                        value={addDebtDueDate}
-                        onChange={(e) => setAddDebtDueDate(e.target.value)}
-                        className={`${inputCls} min-w-0 max-w-full appearance-none`}
-                      />
-                    </div>
-                  </div>
-                  <input
-                    value={addDebtNote}
-                    onChange={(e) => setAddDebtNote(e.target.value)}
-                    placeholder="Keperluan tambahan (mis. Token PLN 50k)"
-                    className={inputCls}
-                  />
-                  {detailItem.kind === 'personal' && assetWallets.length > 0 && (
-                    <div className="space-y-2">
-                      <label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
-                        <input
-                          type="checkbox"
-                          checked={affectWalletOnAddDebt}
-                          onChange={(e) => setAffectWalletOnAddDebt(e.target.checked)}
-                          className="rounded border-zinc-300 text-blue-600"
-                        />
-                        Catat ke Dompet Pribadi (kurangi saldo dompet)
-                      </label>
-                      {affectWalletOnAddDebt && (
-                        <Select
-                          value={addDebtWalletId}
-                          onChange={setAddDebtWalletId}
-                          options={walletOptions}
-                          ariaLabel="Pilih dompet asal tambahan piutang"
-                        />
-                      )}
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAddingDebtId(null)}
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      className="h-8 rounded-md bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700"
-                    >
-                      Tambahkan
-                    </button>
-                  </div>
-                </form>
-              )}
+                )}
 
-              {/* Historical Timeline */}
-              <div className="space-y-2 border-t border-zinc-100 pt-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
-                    <History size={13} className="text-blue-600" /> Riwayat & Historical
-                  </h4>
-                  <span className="text-[10px] text-zinc-400">
-                    {detailItem.payments.length} pembayaran
-                  </span>
+                {/* Amount Summary Strip */}
+                <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-4">
+                  <div>
+                    <p className="text-[11px] font-medium text-zinc-500">Total</p>
+                    <p className="mt-1 text-sm font-semibold text-zinc-900 tabular-nums sm:text-base">
+                      {formatIDR(detailItem.amount)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-zinc-500">Terbayar</p>
+                    <p className="mt-1 text-sm font-semibold text-emerald-600 tabular-nums sm:text-base">
+                      {formatIDR(detailItem.paidAmount)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-zinc-500">Sisa</p>
+                    <p
+                      className={`mt-1 text-sm font-bold tabular-nums sm:text-base ${
+                        detailItem.status === 'settled'
+                          ? 'text-emerald-600'
+                          : overdue
+                            ? 'text-rose-600'
+                            : 'text-blue-600'
+                      }`}
+                    >
+                      {formatIDR(remaining)}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 bg-zinc-50/50 px-3 py-1">
-                  {detailItem.payments.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 py-2 text-[11px]"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-emerald-700 tabular-nums">
-                            +{formatIDR(p.amount)}
+                {/* Progress & Dates */}
+                <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4">
+                  <div className="flex items-center justify-between text-xs text-zinc-500">
+                    <span>
+                      Mulai {formatDateID(detailItem.startDate)}
+                      {detailItem.dueDate && (
+                        <>
+                          {' · '}
+                          <span
+                            className={
+                              overdue
+                                ? 'font-medium text-rose-600'
+                                : isDueToday
+                                  ? 'font-medium text-amber-700'
+                                  : ''
+                            }
+                          >
+                            Tempo {formatDateID(detailItem.dueDate)}
                           </span>
-                          <span className="text-zinc-500">{formatDateID(p.date)}</span>
-                          {p.walletName && (
-                            <span className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] text-zinc-600">
-                              → {p.walletName}
-                            </span>
-                          )}
-                        </div>
-                        {p.note && <p className="mt-0.5 text-[10.5px] text-zinc-500">{p.note}</p>}
-                      </div>
+                        </>
+                      )}
+                    </span>
+                    <span className="font-semibold tabular-nums text-zinc-700">{pct}%</span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-zinc-100">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        detailItem.status === 'settled' ? 'bg-emerald-500' : 'bg-blue-600'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Quick Actions inside Detail */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {detailItem.status !== 'settled' && (
+                    <>
                       <button
                         type="button"
-                        onClick={() => handleDeletePayment(detailItem, p.id)}
-                        className="shrink-0 rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
-                        aria-label="Hapus riwayat pembayaran"
+                        onClick={() => handleQuickSettle(detailItem)}
+                        className="inline-flex h-9 flex-1 min-w-[160px] items-center justify-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
                       >
-                        <Trash2 size={12} />
+                        <CheckCircle2 size={14} /> Lunasi ({formatIDR(remaining)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => (isPaying ? setPayingId(null) : openPayDialog(detailItem))}
+                        className={`inline-flex h-9 items-center gap-1 rounded-md border px-3.5 text-xs font-medium transition ${
+                          isPaying
+                            ? 'border-blue-300 bg-blue-50 text-blue-700'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                        }`}
+                      >
+                        Cicil
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => (isAddingDebt ? setAddingDebtId(null) : openAddDebtDialog(detailItem))}
+                    className={`inline-flex h-9 items-center gap-1 rounded-md border px-3.5 text-xs font-medium transition ${
+                      isAddingDebt
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                    }`}
+                  >
+                    <Plus size={13} /> Utang
+                  </button>
+                  {detailItem.status !== 'settled' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSendTelegramAlert(detailItem.id)}
+                      disabled={alertBusyId !== null}
+                      title="Kirim pengingat tagihan ke Telegram"
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                      aria-label="Kirim pengingat Telegram"
+                    >
+                      {alertBusyId === detailItem.id ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Send size={13} />
+                      )}
+                      <span className="hidden sm:inline">Alert TG</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Inline Cicil (Partial Payment) Form inside Detail */}
+                {isPaying && (
+                  <form
+                    onSubmit={(e) => handleConfirmPayment(e, detailItem)}
+                    className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4"
+                  >
+                    <p className="text-xs font-semibold text-blue-950">Catat Cicilan / Bayar Sebagian</p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                          Nominal Cicil (Rp)
+                        </label>
+                        <CurrencyInput
+                          required
+                          value={payAmountDigits}
+                          onChangeDigits={setPayAmountDigits}
+                          placeholder={String(remaining)}
+                          className={`${inputCls} tabular-nums`}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                          Tanggal Bayar
+                        </label>
+                        <input
+                          type="date"
+                          value={payDate}
+                          onChange={(e) => setPayDate(e.target.value)}
+                          className={`${inputCls} min-w-0 max-w-full appearance-none`}
+                        />
+                      </div>
+                    </div>
+                    <input
+                      value={payNote}
+                      onChange={(e) => setPayNote(e.target.value)}
+                      placeholder="Catatan cicilan (opsional)"
+                      className={inputCls}
+                    />
+                    {detailItem.kind === 'personal' && assetWallets.length > 0 && (
+                      <div className="space-y-2">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+                          <input
+                            type="checkbox"
+                            checked={affectWalletOnPay}
+                            onChange={(e) => setAffectWalletOnPay(e.target.checked)}
+                            className="rounded border-zinc-300 text-blue-600"
+                          />
+                          Catat ke Dompet Pribadi (tambah saldo dompet)
+                        </label>
+                        {affectWalletOnPay && (
+                          <Select
+                            value={payWalletId}
+                            onChange={setPayWalletId}
+                            options={walletOptions}
+                            ariaLabel="Pilih dompet penerima pelunasan"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPayingId(null)}
+                        className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="h-8 rounded-md bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700"
+                      >
+                        Simpan Cicilan
                       </button>
                     </div>
-                  ))}
+                  </form>
+                )}
 
-                  {/* Baseline creation entry */}
-                  <div className="flex items-center justify-between gap-2 py-2 text-[11px] text-zinc-500">
-                    <div className="min-w-0">
-                      <span className="font-medium text-zinc-700">Piutang dicatat</span>
-                      <span className="ml-1.5">{formatDateID(detailItem.startDate)}</span>
-                      {detailItem.description && (
-                        <p className="mt-0.5 truncate text-[10.5px] text-zinc-400">
-                          {detailItem.description}
-                        </p>
-                      )}
+                {/* Inline Add-Debt Form inside Detail */}
+                {isAddingDebt && (
+                  <form
+                    onSubmit={(e) => handleConfirmAddDebt(e, detailItem)}
+                    className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4"
+                  >
+                    <p className="text-xs font-semibold text-amber-900">
+                      Tambah Utang untuk {detailItem.counterparty}
+                    </p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                          Tambahan (Rp)
+                        </label>
+                        <CurrencyInput
+                          required
+                          value={addDebtDigits}
+                          onChangeDigits={setAddDebtDigits}
+                          placeholder="100.000"
+                          className={`${inputCls} tabular-nums`}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                          Jatuh Tempo (Opsional)
+                        </label>
+                        <input
+                          type="date"
+                          value={addDebtDueDate}
+                          onChange={(e) => setAddDebtDueDate(e.target.value)}
+                          className={`${inputCls} min-w-0 max-w-full appearance-none`}
+                        />
+                      </div>
                     </div>
-                    <span className="shrink-0 font-semibold text-zinc-800 tabular-nums">
-                      {formatIDR(detailItem.amount)}
+                    <input
+                      value={addDebtNote}
+                      onChange={(e) => setAddDebtNote(e.target.value)}
+                      placeholder="Keperluan tambahan (mis. Token PLN 50k)"
+                      className={inputCls}
+                    />
+                    {detailItem.kind === 'personal' && assetWallets.length > 0 && (
+                      <div className="space-y-2">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+                          <input
+                            type="checkbox"
+                            checked={affectWalletOnAddDebt}
+                            onChange={(e) => setAffectWalletOnAddDebt(e.target.checked)}
+                            className="rounded border-zinc-300 text-blue-600"
+                          />
+                          Catat ke Dompet Pribadi (kurangi saldo dompet)
+                        </label>
+                        {affectWalletOnAddDebt && (
+                          <Select
+                            value={addDebtWalletId}
+                            onChange={setAddDebtWalletId}
+                            options={walletOptions}
+                            ariaLabel="Pilih dompet asal tambahan piutang"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAddingDebtId(null)}
+                        className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="h-8 rounded-md bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700"
+                      >
+                        Tambahkan
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Historical Timeline */}
+                <div className="space-y-2.5 border-t border-zinc-100 pt-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+                      <History size={14} className="text-blue-600" /> Riwayat & Historical
+                    </h4>
+                    <span className="text-[11px] text-zinc-400">
+                      {detailItem.payments.length} pembayaran
                     </span>
                   </div>
-                </div>
-              </div>
 
-              {/* Footer Edit & Delete */}
-              <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-                <button
-                  type="button"
-                  onClick={() => openEdit(detailItem)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-                >
-                  <Pencil size={12} /> Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(detailItem)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                >
-                  <Trash2 size={12} /> Hapus Piutang
-                </button>
+                  <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-1">
+                    {detailItem.payments.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-emerald-700 tabular-nums">
+                              +{formatIDR(p.amount)}
+                            </span>
+                            <span className="text-zinc-500">{formatDateID(p.date)}</span>
+                            {p.walletName && (
+                              <span className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] text-zinc-600">
+                                → {p.walletName}
+                              </span>
+                            )}
+                          </div>
+                          {p.note && <p className="mt-0.5 text-[11px] text-zinc-500">{p.note}</p>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePayment(detailItem, p.id)}
+                          className="shrink-0 rounded p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                          aria-label="Hapus riwayat pembayaran"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+
+                    {/* Baseline creation entry */}
+                    <div className="flex items-center justify-between gap-2 py-2.5 text-xs text-zinc-500">
+                      <div className="min-w-0">
+                        <span className="font-medium text-zinc-700">Piutang dicatat</span>
+                        <span className="ml-1.5">{formatDateID(detailItem.startDate)}</span>
+                        {detailItem.description && (
+                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                            {detailItem.description}
+                          </p>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-semibold text-zinc-800 tabular-nums">
+                        {formatIDR(detailItem.amount)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Footer Edit & Delete */}
+                <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(detailItem)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                  >
+                    <Pencil size={13} /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(detailItem)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 size={13} /> Hapus Piutang
+                  </button>
+                </div>
               </div>
             </div>
           </div>

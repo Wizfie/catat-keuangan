@@ -20,7 +20,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AuthGate } from './components/AuthGate';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { QuickEntryPanel } from './components/QuickEntryPanel';
@@ -28,6 +28,8 @@ import { SyncConflictModal } from './components/SyncConflictModal';
 import { TransactionDetailCard } from './components/TransactionDetailCard';
 import { InfoTooltip } from './components/InfoTooltip';
 import { useSupabaseRealtime } from './hooks/useSupabaseRealtime';
+import { loadReceivables, sendReceivablesTelegramAlert } from './services/receivablesSync';
+import { readPersistedSupabaseConfig } from './services/supabaseSync';
 import { useFinanceStore } from './store/useFinanceStore';
 import type { NavTab } from './types/finance';
 import { computeBudgetStatuses, computeNetWorth, getActiveReminders } from './utils/financeCalc';
@@ -38,6 +40,7 @@ import {
   formatPeriodRangeLabel,
   formatShortMonthLabel,
   getCurrentPeriodMonthKey,
+  getTodayDateStr,
   shiftMonth,
 } from './utils/format';
 import { AnalyticsView } from './views/AnalyticsView';
@@ -94,6 +97,7 @@ export default function App() {
     pendingSyncConflict,
     realtimeStatus,
     realtimeMessage,
+    addAlert,
     markAllAlertsRead,
     dismissAlert,
   } = useFinanceStore();
@@ -168,6 +172,121 @@ export default function App() {
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const dueReminders = useMemo(() => getActiveReminders(reminders), [reminders]);
   const unreadAlerts = alerts.filter((a) => !a.read).length;
+  const rcvTgInFlightRef = useRef<Set<string>>(new Set());
+
+  // Auto-check receivable due dates (in-app alert, browser notification, and Telegram alert max 1x/day per item)
+  useEffect(() => {
+    const NOTIFY_KEY = 'dompetku_rcv_notified_v1';
+    const TG_NOTIFY_KEY = 'dompetku_rcv_tg_notified_v1';
+
+    const readDailyMap = (key: string, today: string): Record<string, string> => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== 'object') return {};
+        const pruned: Record<string, string> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v === today) pruned[k] = today;
+        }
+        return pruned;
+      } catch {
+        return {};
+      }
+    };
+
+    const writeDailyMap = (key: string, map: Record<string, string>) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(map));
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+
+    const checkDueReceivables = () => {
+      const today = getTodayDateStr();
+      const dueItems = loadReceivables().filter(
+        (item) => item.status !== 'settled' && Boolean(item.dueDate) && item.dueDate! <= today
+      );
+      if (dueItems.length === 0) return;
+
+      const browserNotified = readDailyMap(NOTIFY_KEY, today);
+      let browserNotifiedDirty = false;
+      const canNotifyBrowser =
+        typeof Notification !== 'undefined' && Notification.permission === 'granted';
+
+      const canSendTelegram = Boolean(readPersistedSupabaseConfig() && authEmail);
+      const tgNotified = canSendTelegram ? readDailyMap(TG_NOTIFY_KEY, today) : {};
+
+      for (const item of dueItems) {
+        const remaining = Math.max(0, Math.round(item.amount - item.paidAmount));
+        if (remaining <= 0) continue;
+
+        const isToday = item.dueDate === today;
+        const alertId = `rcv-due-${item.id}-${today}`;
+        const title = isToday
+          ? `Jatuh Tempo Hari Ini: ${item.counterparty}`
+          : `Piutang Lewat Tempo: ${item.counterparty}`;
+        const message = isToday
+          ? `Sisa tagihan ${formatIDR(remaining)} jatuh tempo hari ini (${item.dueDate}).`
+          : `Sisa tagihan ${formatIDR(remaining)} melewati jatuh tempo (${item.dueDate}).`;
+
+        addAlert({
+          id: alertId,
+          severity: isToday ? 'warning' : 'danger',
+          title,
+          message,
+        });
+
+        if (canNotifyBrowser && browserNotified[item.id] !== today) {
+          try {
+            new Notification(title, { body: message, tag: alertId });
+            browserNotified[item.id] = today;
+            browserNotifiedDirty = true;
+          } catch {
+            // ignore notification errors on unsupported contexts
+          }
+        }
+
+        if (
+          canSendTelegram &&
+          tgNotified[item.id] !== today &&
+          !rcvTgInFlightRef.current.has(alertId)
+        ) {
+          rcvTgInFlightRef.current.add(alertId);
+          void sendReceivablesTelegramAlert(item.id)
+            .then((res) => {
+              if (res.ok) {
+                const latest = readDailyMap(TG_NOTIFY_KEY, today);
+                latest[item.id] = today;
+                writeDailyMap(TG_NOTIFY_KEY, latest);
+              }
+            })
+            .finally(() => {
+              rcvTgInFlightRef.current.delete(alertId);
+            });
+        }
+      }
+
+      if (browserNotifiedDirty) {
+        writeDailyMap(NOTIFY_KEY, browserNotified);
+      }
+    };
+
+    checkDueReceivables();
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkDueReceivables();
+      }
+    };
+    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    };
+  }, [addAlert, authEmail, hasSupabaseConfig]);
 
   useEffect(() => {
     if (selectedTransactionId && isDesktop) {
