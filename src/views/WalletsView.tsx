@@ -294,12 +294,12 @@ export function WalletsView({
   const totalGross = posAssets + nw.totalLiabilities;
   const assetPct = totalGross > 0 ? Math.max(0, Math.min(100, Math.round((posAssets / totalGross) * 100))) : 100;
   const inputCls =
-    'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+    'h-9 w-full rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground shadow-2xs outline-none focus:border-primary focus:ring-2 focus:ring-ring/15';
 
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* Sub-tab switch: Dompet | Budget | Piutang */}
-      <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
         <button
           type="button"
           onClick={() => {
@@ -308,8 +308,8 @@ export function WalletsView({
           }}
           className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
             section === 'wallets'
-              ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
-              : 'text-zinc-500 hover:text-zinc-900'
+              ? 'bg-card text-foreground font-semibold shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <WalletIcon size={13} className="shrink-0" />
@@ -323,14 +323,14 @@ export function WalletsView({
           }}
           className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
             section === 'budgets'
-              ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
-              : 'text-zinc-500 hover:text-zinc-900'
+              ? 'bg-card text-foreground font-semibold shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <ShieldAlert size={13} className="shrink-0" />
           <span className="truncate">Budget</span>
           {alertBudgetCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
+            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-expense-strong px-1 text-[10px] font-semibold text-expense-foreground">
               {alertBudgetCount}
             </span>
           )}
@@ -340,14 +340,14 @@ export function WalletsView({
           onClick={() => setSection('receivables')}
           className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
             section === 'receivables'
-              ? 'bg-white text-zinc-950 font-semibold shadow-2xs'
-              : 'text-zinc-500 hover:text-zinc-900'
+              ? 'bg-card text-foreground font-semibold shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <HandCoins size={13} className="shrink-0" />
           <span className="truncate">Piutang</span>
           {openReceivablesCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold text-white">
+            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
               {openReceivablesCount}
             </span>
           )}
@@ -360,17 +360,17 @@ export function WalletsView({
         <ReceivablesView onOpenCountChange={setOpenReceivablesCount} />
       ) : (
         <>
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5">
-              <p className="text-xs font-medium text-zinc-500">Net Worth</p>
+              <p className="text-xs font-medium text-muted-foreground">Net Worth</p>
               <InfoTooltip
                 align="left"
                 text="Kekayaan bersih = Total Aset (Tunai, Bank, E-Wallet, Investasi) dikurangi Total Liabilitas (Kartu Kredit, Pinjaman, Cicilan)."
               />
             </div>
-            <h2 className="mt-1 text-3xl font-semibold tracking-tight text-zinc-950 tabular-nums">
+            <h2 className="mt-1 text-3xl font-semibold tracking-tight text-foreground tabular-nums">
               {formatIDR(nw.netWorth)}
             </h2>
           </div>
@@ -378,14 +378,14 @@ export function WalletsView({
             <button
               type="button"
               onClick={() => openCreate('asset')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs transition hover:bg-blue-700"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-2xs transition hover:bg-primary-hover"
             >
               <Plus size={14} /> Dompet Aset
             </button>
             <button
               type="button"
               onClick={() => openCreate('liability')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-rose-600 shadow-2xs transition hover:bg-rose-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-expense shadow-2xs transition hover:bg-expense-soft"
             >
               <Plus size={14} /> Liabilitas
             </button>
@@ -394,21 +394,21 @@ export function WalletsView({
 
         <div className="mt-4">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
-            <span className="text-zinc-700">
-              Aset: <strong className="text-blue-600 tabular-nums">{formatIDR(nw.totalAssets)}</strong> ({assetPct}%)
+            <span className="text-card-foreground">
+              Aset: <strong className="text-primary tabular-nums">{formatIDR(nw.totalAssets)}</strong> ({assetPct}%)
               {nw.excludedAssetWallets.length > 0 && (
-                <span className="ml-1.5 text-[11px] font-normal text-zinc-400 tabular-nums">
+                <span className="ml-1.5 text-[11px] font-normal text-subtle-foreground tabular-nums">
                   · {formatIDR(nw.excludedAssets)} disembunyikan
                 </span>
               )}
             </span>
-            <span className="text-zinc-700">
-              Liabilitas: <strong className="text-rose-600 tabular-nums">{formatIDR(nw.totalLiabilities)}</strong> ({100 - assetPct}%)
+            <span className="text-card-foreground">
+              Liabilitas: <strong className="text-expense tabular-nums">{formatIDR(nw.totalLiabilities)}</strong> ({100 - assetPct}%)
             </span>
           </div>
-          <div className="flex h-2 overflow-hidden rounded-full bg-zinc-100">
-            <div className="bg-blue-600 transition-all" style={{ width: `${assetPct}%` }} />
-            <div className="bg-rose-500 transition-all" style={{ width: `${100 - assetPct}%` }} />
+          <div className="flex h-2 overflow-hidden rounded-full bg-muted">
+            <div className="bg-primary transition-all" style={{ width: `${assetPct}%` }} />
+            <div className="bg-expense transition-all" style={{ width: `${100 - assetPct}%` }} />
           </div>
         </div>
       </section>
@@ -416,20 +416,20 @@ export function WalletsView({
       {showForm && (
         <form
           onSubmit={handleSave}
-          className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3"
+          className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-3"
         >
-          <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
-            <h3 className="text-sm font-semibold text-zinc-900">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+            <h3 className="text-sm font-semibold text-foreground">
               {editingId ? 'Edit Dompet / Liabilitas' : kind === 'asset' ? 'Tambah Dompet Aset' : 'Tambah Liabilitas'}
             </h3>
-            <button type="button" onClick={() => setShowForm(false)} className="text-zinc-400 hover:text-zinc-700">
+            <button type="button" onClick={() => setShowForm(false)} className="text-subtle-foreground hover:text-card-foreground">
               <X size={15} />
             </button>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">Nama</label>
+              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Nama</label>
               <input
                 required
                 value={name}
@@ -440,7 +440,7 @@ export function WalletsView({
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jenis</label>
+              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Jenis</label>
               <Select
                 value={subType}
                 onChange={(v) => {
@@ -467,7 +467,7 @@ export function WalletsView({
 
             <div>
               <div className="mb-1 flex items-center gap-1">
-                <label className="text-[11px] font-medium text-zinc-500">
+                <label className="text-[11px] font-medium text-muted-foreground">
                   {kind === 'asset' ? 'Saldo Saat Ini (Rp)' : 'Sisa Utang / Tagihan (Rp)'}
                 </label>
                 {kind === 'asset' && (
@@ -488,12 +488,12 @@ export function WalletsView({
 
             {kind === 'asset' && (
               <div className="flex items-end">
-                <label className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50/70 px-3 text-xs font-medium text-zinc-700">
+                <label className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-muted/70 px-3 text-xs font-medium text-card-foreground">
                   <input
                     type="checkbox"
                     checked={includeInNetWorth}
                     onChange={(e) => setIncludeInNetWorth(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                    className="h-3.5 w-3.5 rounded border-input text-primary focus:ring-ring"
                   />
                   <span className="truncate">Hitung di Total Aset</span>
                   <InfoTooltip
@@ -507,7 +507,7 @@ export function WalletsView({
             {kind === 'liability' && (
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-500">Limit (Opsional)</label>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Limit (Opsional)</label>
                   <CurrencyInput
                     value={creditLimit}
                     onChangeDigits={setCreditLimit}
@@ -516,7 +516,7 @@ export function WalletsView({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jatuh Tempo (Tgl)</label>
+                  <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Jatuh Tempo (Tgl)</label>
                   <input
                     type="number"
                     min={1}
@@ -538,7 +538,7 @@ export function WalletsView({
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`h-5 w-5 rounded-full transition ${color === c ? 'ring-2 ring-zinc-900 ring-offset-2' : ''}`}
+                  className={`h-5 w-5 rounded-full transition ${color === c ? 'ring-2 ring-foreground ring-offset-2 ring-offset-card' : ''}`}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -547,11 +547,11 @@ export function WalletsView({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Catatan (opsional)"
-              className="h-8 flex-1 min-w-[160px] rounded-md border border-zinc-200 bg-white px-2.5 text-xs outline-none focus:border-blue-600"
+              className="h-8 flex-1 min-w-[160px] rounded-md border border-input bg-card px-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
             <button
               type="submit"
-              className="h-8 rounded-md bg-blue-600 px-4 text-xs font-medium text-white hover:bg-blue-700"
+              className="h-8 rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
             >
               Simpan
             </button>
@@ -562,14 +562,14 @@ export function WalletsView({
       {/* Assets */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
-            <WalletIcon size={15} className="text-blue-600" /> Aset & Multi Dompet ({nw.includedAssetWallets.length}/{nw.assetWallets.length})
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <WalletIcon size={15} className="text-primary" /> Aset & Multi Dompet ({nw.includedAssetWallets.length}/{nw.assetWallets.length})
             <InfoTooltip
               align="left"
               text="Gunakan checklist di kartu dompet untuk memasukkan atau menyembunyikan dompet (misal Tabungan) dari Total Aset."
             />
           </h3>
-          <span className="text-sm font-semibold text-zinc-900 tabular-nums">
+          <span className="text-sm font-semibold text-foreground tabular-nums">
             {formatIDR(nw.totalAssets)}
           </span>
         </div>
@@ -587,20 +587,20 @@ export function WalletsView({
                 onTap={isMobileLayout ? () => openDetail(w) : undefined}
                 className={`border shadow-2xs transition ${
                   included
-                    ? 'border-zinc-200 hover:border-blue-300'
-                    : 'border-dashed border-zinc-300 opacity-80 hover:border-zinc-400'
+                    ? 'border-border hover:border-primary/50'
+                    : 'border-dashed border-input opacity-80 hover:border-muted-foreground'
                 }`}
               >
                 <div
                   onClick={!isMobileLayout ? () => openDetail(w) : undefined}
-                  className="group flex h-full cursor-pointer flex-col justify-between bg-white p-3 sm:p-4"
+                  className="group flex h-full cursor-pointer flex-col justify-between bg-card p-3 sm:p-4"
                 >
                   <div className="flex items-start justify-between gap-1.5 sm:gap-2">
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                       <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'sm' : 'lg'} />
                       <div className="min-w-0">
-                        <h4 className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">{w.name}</h4>
-                        <p className="truncate text-[10px] text-zinc-500 sm:text-xs">
+                        <h4 className="truncate text-xs font-semibold text-foreground sm:text-sm">{w.name}</h4>
+                        <p className="truncate text-[10px] text-muted-foreground sm:text-xs">
                           {SUBTYPES.find((s) => s.value === w.subType)?.label ?? w.subType}
                         </p>
                       </div>
@@ -624,8 +624,8 @@ export function WalletsView({
                         }
                         className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium transition ${
                           included
-                            ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
-                            : 'border-zinc-200 bg-zinc-100 text-zinc-500 hover:bg-zinc-200'
+                            ? 'border-primary-soft-border bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft/80'
+                            : 'border-border bg-muted text-muted-foreground hover:bg-muted/80'
                         }`}
                       >
                         {included ? <Eye size={11} /> : <EyeOff size={11} />}
@@ -639,7 +639,7 @@ export function WalletsView({
                               e.stopPropagation();
                               openEdit(w);
                             }}
-                            className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                            className="rounded-md p-1.5 text-subtle-foreground hover:bg-muted hover:text-foreground"
                             aria-label="Edit dompet"
                           >
                             <Pencil size={13} />
@@ -650,7 +650,7 @@ export function WalletsView({
                               e.stopPropagation();
                               handleDeleteWalletConfirm(w);
                             }}
-                            className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="rounded-md p-1.5 text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                             aria-label="Hapus dompet"
                           >
                             <Trash2 size={13} />
@@ -659,13 +659,13 @@ export function WalletsView({
                       )}
                     </div>
                   </div>
-                  <div className="mt-2.5 flex items-end justify-between gap-1 border-t border-zinc-100 pt-2 sm:mt-3 sm:pt-2.5">
-                    <span className="truncate text-[10px] text-zinc-400 sm:text-xs">
+                  <div className="mt-2.5 flex items-end justify-between gap-1 border-t border-border-subtle pt-2 sm:mt-3 sm:pt-2.5">
+                    <span className="truncate text-[10px] text-subtle-foreground sm:text-xs">
                       {!included ? 'Di luar Total Aset' : w.note || 'Saldo aktif'}
                     </span>
                     <span
                       className={`truncate text-[13px] font-semibold tabular-nums sm:text-base ${
-                        w.balance < 0 ? 'text-rose-600' : 'text-zinc-950'
+                        w.balance < 0 ? 'text-expense' : 'text-foreground'
                       }`}
                     >
                       {formatIDR(w.balance)}
@@ -681,16 +681,16 @@ export function WalletsView({
       {/* Liabilities */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
-            <CreditCard size={15} className="text-rose-600" /> Liabilitas & Cicilan ({nw.liabilityWallets.length})
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <CreditCard size={15} className="text-expense" /> Liabilitas & Cicilan ({nw.liabilityWallets.length})
           </h3>
-          <span className="text-sm font-semibold text-rose-600 tabular-nums">
+          <span className="text-sm font-semibold text-expense tabular-nums">
             -{formatIDR(nw.totalLiabilities)}
           </span>
         </div>
 
         {nw.liabilityWallets.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-zinc-200 bg-white py-8 text-center text-xs text-zinc-400">
+          <div className="rounded-xl border border-dashed border-border bg-card py-8 text-center text-xs text-subtle-foreground">
             Tidak ada liabilitas tercatat.
           </div>
         ) : (
@@ -708,18 +708,18 @@ export function WalletsView({
                   onEdit={() => openEdit(w)}
                   onDelete={() => handleDeleteWalletConfirm(w)}
                   onTap={isMobileLayout ? () => openDetail(w) : undefined}
-                  className="border border-zinc-200 shadow-2xs transition hover:border-rose-300"
+                  className="border border-border shadow-2xs transition hover:border-expense-border"
                 >
                   <div
                     onClick={!isMobileLayout ? () => openDetail(w) : undefined}
-                    className="group flex h-full cursor-pointer flex-col justify-between bg-white p-3 sm:p-4"
+                    className="group flex h-full cursor-pointer flex-col justify-between bg-card p-3 sm:p-4"
                   >
                     <div className="flex items-start justify-between gap-1.5 sm:gap-2">
                       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                         <IconBadge name={w.icon} color={w.color} size={isMobileLayout ? 'sm' : 'lg'} />
                         <div className="min-w-0">
-                          <h4 className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">{w.name}</h4>
-                          <p className="truncate text-[10px] text-zinc-500 sm:text-xs">
+                          <h4 className="truncate text-xs font-semibold text-foreground sm:text-sm">{w.name}</h4>
+                          <p className="truncate text-[10px] text-muted-foreground sm:text-xs">
                             {w.dueDay ? `Tgl ${w.dueDay}` : SUBTYPES.find((s) => s.value === w.subType)?.label}
                           </p>
                         </div>
@@ -732,7 +732,7 @@ export function WalletsView({
                               e.stopPropagation();
                               openEdit(w);
                             }}
-                            className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                            className="rounded-md p-1.5 text-subtle-foreground hover:bg-muted hover:text-foreground"
                             aria-label="Edit liabilitas"
                           >
                             <Pencil size={13} />
@@ -743,7 +743,7 @@ export function WalletsView({
                               e.stopPropagation();
                               handleDeleteWalletConfirm(w);
                             }}
-                            className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="rounded-md p-1.5 text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                             aria-label="Hapus liabilitas"
                           >
                             <Trash2 size={13} />
@@ -752,22 +752,22 @@ export function WalletsView({
                       )}
                     </div>
 
-                    <div className="mt-2.5 flex items-end justify-between gap-1 border-t border-zinc-100 pt-2 sm:mt-3 sm:pt-2.5">
-                      <span className="hidden truncate text-xs text-zinc-400 sm:inline">{w.note || 'Sisa kewajiban'}</span>
-                      <span className="truncate text-[13px] font-semibold text-rose-600 tabular-nums sm:text-base">
+                    <div className="mt-2.5 flex items-end justify-between gap-1 border-t border-border-subtle pt-2 sm:mt-3 sm:pt-2.5">
+                      <span className="hidden truncate text-xs text-subtle-foreground sm:inline">{w.note || 'Sisa kewajiban'}</span>
+                      <span className="truncate text-[13px] font-semibold text-expense tabular-nums sm:text-base">
                         -{formatIDR(w.balance)}
                       </span>
                     </div>
 
                     {utilPct !== null && w.creditLimit && (
                       <div className="mt-2">
-                        <div className="mb-1 flex justify-between text-[10px] text-zinc-500 sm:text-[11px]">
+                        <div className="mb-1 flex justify-between text-[10px] text-muted-foreground sm:text-[11px]">
                           <span>Limit {utilPct}%</span>
                           <span className="hidden tabular-nums sm:inline">Limit {formatIDR(w.creditLimit)}</span>
                         </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                           <div
-                            className={`h-full rounded-full ${utilPct >= 80 ? 'bg-rose-600' : 'bg-amber-500'}`}
+                            className={`h-full rounded-full ${utilPct >= 80 ? 'bg-expense-strong' : 'bg-warning'}`}
                             style={{ width: `${utilPct}%` }}
                           />
                         </div>
@@ -793,15 +793,15 @@ export function WalletsView({
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-950/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
             onClick={() => setDetailWalletId(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-zinc-200 bg-white shadow-xl sm:rounded-xl"
+              className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-xl sm:rounded-xl"
             >
-              <div className="px-4 pt-3 pb-3 sm:px-5 sm:pt-4 space-y-3 border-b border-zinc-100">
-                <div className="mx-auto h-1 w-10 rounded-full bg-zinc-200 sm:hidden" />
+              <div className="px-4 pt-3 pb-3 sm:px-5 sm:pt-4 space-y-3 border-b border-border-subtle">
+                <div className="mx-auto h-1 w-10 rounded-full bg-border sm:hidden" />
 
                 {/* Modal Header */}
                 <div className="flex items-start justify-between gap-2">
@@ -809,25 +809,25 @@ export function WalletsView({
                     <IconBadge name={detailWallet.icon} color={detailWallet.color} size="md" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="truncate text-base font-semibold text-zinc-950">
+                        <h3 className="truncate text-base font-semibold text-foreground">
                           {detailWallet.name}
                         </h3>
-                        <span className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+                        <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                           {subLabel}
                         </span>
                         {detailWallet.kind === 'asset' && !included && (
-                          <span className="rounded-md border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                          <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                             Di luar Aset
                           </span>
                         )}
                         {detailWallet.kind === 'liability' && detailWallet.dueDay && (
-                          <span className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                          <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-medium text-expense">
                             Tempo Tgl {detailWallet.dueDay}
                           </span>
                         )}
                       </div>
                       {detailWallet.note && (
-                        <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                           {detailWallet.note}
                         </p>
                       )}
@@ -836,7 +836,7 @@ export function WalletsView({
                   <button
                     type="button"
                     onClick={() => setDetailWalletId(null)}
-                    className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                    className="rounded-md p-1 text-subtle-foreground hover:bg-muted hover:text-foreground"
                     aria-label="Tutup detail dompet"
                   >
                     <X size={16} />
@@ -844,16 +844,16 @@ export function WalletsView({
                 </div>
 
                 {/* Summary Strip */}
-                <div className="grid grid-cols-3 gap-2 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
+                <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/70 p-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[10px] font-medium text-zinc-500">
+                    <p className="truncate text-[10px] font-medium text-muted-foreground">
                       {detailWallet.kind === 'asset' ? 'Saldo Saat Ini' : 'Sisa Tagihan'}
                     </p>
                     <p
                       className={`mt-0.5 truncate text-xs font-bold tabular-nums sm:text-sm ${
                         detailWallet.kind === 'liability' || detailWallet.balance < 0
-                          ? 'text-rose-600'
-                          : 'text-zinc-950'
+                          ? 'text-expense'
+                          : 'text-foreground'
                       }`}
                     >
                       {detailWallet.kind === 'liability' ? '-' : ''}
@@ -861,28 +861,28 @@ export function WalletsView({
                     </p>
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate text-[10px] font-medium text-zinc-500">
+                    <p className="truncate text-[10px] font-medium text-muted-foreground">
                       {detailWallet.kind === 'asset'
                         ? `Masuk (${periodLabel})`
                         : `Pemakaian (${periodLabel})`}
                     </p>
                     <p
                       className={`mt-0.5 truncate text-xs font-semibold tabular-nums sm:text-sm ${
-                        detailWallet.kind === 'asset' ? 'text-emerald-600' : 'text-rose-600'
+                        detailWallet.kind === 'asset' ? 'text-income' : 'text-expense'
                       }`}
                     >
                       +{formatIDR(detailPeriodStats.primary)}
                     </p>
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate text-[10px] font-medium text-zinc-500">
+                    <p className="truncate text-[10px] font-medium text-muted-foreground">
                       {detailWallet.kind === 'asset'
                         ? `Keluar (${periodLabel})`
                         : `Terbayar (${periodLabel})`}
                     </p>
                     <p
                       className={`mt-0.5 truncate text-xs font-semibold tabular-nums sm:text-sm ${
-                        detailWallet.kind === 'asset' ? 'text-rose-600' : 'text-emerald-600'
+                        detailWallet.kind === 'asset' ? 'text-expense' : 'text-income'
                       }`}
                     >
                       -{formatIDR(detailPeriodStats.secondary)}
@@ -892,13 +892,13 @@ export function WalletsView({
 
                 {utilPct !== null && detailWallet.creditLimit && (
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                       <span>Terpakai {utilPct}%</span>
                       <span className="tabular-nums">Limit {formatIDR(detailWallet.creditLimit)}</span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                       <div
-                        className={`h-full rounded-full ${utilPct >= 80 ? 'bg-rose-600' : 'bg-amber-500'}`}
+                        className={`h-full rounded-full ${utilPct >= 80 ? 'bg-expense-strong' : 'bg-warning'}`}
                         style={{ width: `${utilPct}%` }}
                       />
                     </div>
@@ -906,19 +906,19 @@ export function WalletsView({
                 )}
 
                 {/* History Tabs: Transaksi | Perubahan Saldo */}
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
                   <button
                     type="button"
                     onClick={() => setDetailTab('transactions')}
                     className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
                       detailTab === 'transactions'
-                        ? 'bg-white font-semibold text-zinc-950 shadow-2xs'
-                        : 'text-zinc-500 hover:text-zinc-900'
+                        ? 'bg-card font-semibold text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <ReceiptText size={13} />
                     <span>Transaksi</span>
-                    <span className="rounded-full bg-zinc-100 px-1.5 py-0.2 text-[10px] font-semibold text-zinc-600 tabular-nums">
+                    <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] font-semibold text-muted-foreground tabular-nums">
                       {detailAllTransactions.length}
                     </span>
                   </button>
@@ -927,13 +927,13 @@ export function WalletsView({
                     onClick={() => setDetailTab('balance_logs')}
                     className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
                       detailTab === 'balance_logs'
-                        ? 'bg-white font-semibold text-zinc-950 shadow-2xs'
-                        : 'text-zinc-500 hover:text-zinc-900'
+                        ? 'bg-card font-semibold text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <History size={13} />
                     <span>Ubah Saldo</span>
-                    <span className="rounded-full bg-zinc-100 px-1.5 py-0.2 text-[10px] font-semibold text-zinc-600 tabular-nums">
+                    <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] font-semibold text-muted-foreground tabular-nums">
                       {detailWalletLogs.length}
                     </span>
                   </button>
@@ -945,17 +945,17 @@ export function WalletsView({
                 {detailTab === 'transactions' ? (
                   <>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-zinc-500">
+                      <span className="text-[11px] text-muted-foreground">
                         {detailVisibleTransactions.length} transaksi ditampilkan
                       </span>
-                      <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-[11px] font-medium">
+                      <div className="inline-flex rounded-md border border-border bg-muted p-0.5 text-[11px] font-medium">
                         <button
                           type="button"
                           onClick={() => setDetailTxScope('all')}
                           className={`rounded px-2 py-0.5 transition ${
                             detailTxScope === 'all'
-                              ? 'bg-white font-semibold text-zinc-900 shadow-2xs'
-                              : 'text-zinc-500 hover:text-zinc-800'
+                              ? 'bg-card font-semibold text-foreground shadow-2xs'
+                              : 'text-muted-foreground hover:text-foreground'
                           }`}
                         >
                           Semua ({detailAllTransactions.length})
@@ -965,8 +965,8 @@ export function WalletsView({
                           onClick={() => setDetailTxScope('period')}
                           className={`rounded px-2 py-0.5 transition ${
                             detailTxScope === 'period'
-                              ? 'bg-white font-semibold text-zinc-900 shadow-2xs'
-                              : 'text-zinc-500 hover:text-zinc-800'
+                              ? 'bg-card font-semibold text-foreground shadow-2xs'
+                              : 'text-muted-foreground hover:text-foreground'
                           }`}
                         >
                           {periodLabel} ({detailPeriodTransactions.length})
@@ -975,12 +975,12 @@ export function WalletsView({
                     </div>
 
                     {detailVisibleTransactions.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-zinc-400">
+                      <p className="py-8 text-center text-xs text-subtle-foreground">
                         Belum ada transaksi tercatat di dompet ini
                         {detailTxScope === 'period' ? ` pada periode ${periodLabel}` : ''}.
                       </p>
                     ) : (
-                      <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 bg-white">
+                      <div className="divide-y divide-border-subtle rounded-lg border border-border bg-card">
                         {detailVisibleTransactions.map((tx) => {
                           const cat = categories.find((c) => c.id === tx.categoryId);
                           const sub = cat?.subCategories.find((s) => s.id === tx.subCategoryId);
@@ -1001,17 +1001,17 @@ export function WalletsView({
                           }
 
                           let sign: '+' | '-' = '-';
-                          let amountColor = 'text-rose-600';
+                          let amountColor = 'text-expense';
                           if (detailWallet.kind === 'asset') {
                             const isIn =
                               (tx.type === 'income' && tx.walletId === detailWallet.id) ||
                               (tx.type === 'transfer' && tx.toWalletId === detailWallet.id);
                             sign = isIn ? '+' : '-';
                             amountColor = isIn
-                              ? 'text-emerald-600'
+                              ? 'text-income'
                               : tx.type === 'transfer'
-                                ? 'text-zinc-700'
-                                : 'text-rose-600';
+                                ? 'text-card-foreground'
+                                : 'text-expense';
                           } else {
                             // Liability: reducing debt is green (-), adding debt is rose (+)
                             const reducesDebt =
@@ -1019,7 +1019,7 @@ export function WalletsView({
                               (tx.type === 'transfer' && tx.toWalletId === detailWallet.id) ||
                               (tx.type === 'income' && tx.walletId === detailWallet.id);
                             sign = reducesDebt ? '-' : '+';
-                            amountColor = reducesDebt ? 'text-emerald-600' : 'text-rose-600';
+                            amountColor = reducesDebt ? 'text-income' : 'text-expense';
                           }
 
                           const subtitleParts = [
@@ -1036,11 +1036,11 @@ export function WalletsView({
                                 setDetailWalletId(null);
                                 setSelectedTransactionId(tx.id);
                               }}
-                              className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left transition hover:bg-zinc-50"
+                              className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left transition hover:bg-muted"
                             >
                               <div className="flex min-w-0 items-center gap-2.5">
                                 {tx.type === 'transfer' ? (
-                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-info-soft text-info">
                                     <ArrowLeftRight size={13} />
                                   </div>
                                 ) : (
@@ -1057,10 +1057,10 @@ export function WalletsView({
                                   />
                                 )}
                                 <div className="min-w-0">
-                                  <p className="truncate text-xs font-semibold text-zinc-900">
+                                  <p className="truncate text-xs font-semibold text-foreground">
                                     {title}
                                   </p>
-                                  <p className="truncate text-[10.5px] text-zinc-500">
+                                  <p className="truncate text-[10.5px] text-muted-foreground">
                                     {subtitleParts.join(' · ')}
                                   </p>
                                 </div>
@@ -1071,7 +1071,7 @@ export function WalletsView({
                                   {formatIDR(tx.amount)}
                                 </p>
                                 {detailWallet.kind === 'liability' && (
-                                  <p className="text-[9.5px] text-zinc-400">
+                                  <p className="text-[9.5px] text-subtle-foreground">
                                     {sign === '-' ? 'Tagihan turun' : 'Tagihan naik'}
                                   </p>
                                 )}
@@ -1089,8 +1089,8 @@ export function WalletsView({
                         <span
                           className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[10px] font-medium ${
                             logsCloudOk
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                              : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                              ? 'border-income-border bg-income-soft text-income'
+                              : 'border-border bg-muted text-muted-foreground'
                           }`}
                         >
                           <Cloud size={11} /> {logsCloudOk ? 'Cloud Sync' : 'Lokal'}
@@ -1099,7 +1099,7 @@ export function WalletsView({
                           type="button"
                           disabled={logsBusy}
                           onClick={() => void handleSyncBalanceLogs(balanceLogs)}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-card-foreground hover:bg-muted disabled:opacity-50"
                         >
                           {logsBusy ? (
                             <Loader2 size={11} className="animate-spin" />
@@ -1113,7 +1113,7 @@ export function WalletsView({
                         <button
                           type="button"
                           onClick={() => handleClearWalletLogs(detailWallet)}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-rose-200 bg-white px-2 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-expense-border bg-card px-2 text-[11px] font-medium text-expense hover:bg-expense-soft"
                         >
                           <Trash2 size={11} /> Hapus Semua
                         </button>
@@ -1121,7 +1121,7 @@ export function WalletsView({
                     </div>
 
                     {detailWalletLogs.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-zinc-400">
+                      <p className="py-8 text-center text-xs text-subtle-foreground">
                         Belum ada riwayat perubahan saldo manual / Tutup Buku untuk dompet ini.
                       </p>
                     ) : (
@@ -1129,20 +1129,20 @@ export function WalletsView({
                         {detailWalletLogs.map((log) => (
                           <div
                             key={log.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs"
                           >
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span
                                   className={`rounded border px-1.5 py-0.5 text-[9.5px] font-medium ${
                                     log.source === 'business_closing'
-                                      ? 'border-blue-200 bg-blue-50 text-blue-700'
-                                      : 'border-zinc-200 bg-white text-zinc-600'
+                                      ? 'border-info-border bg-info-soft text-info'
+                                      : 'border-border bg-card text-muted-foreground'
                                   }`}
                                 >
                                   {log.source === 'business_closing' ? 'Tutup Buku' : 'Edit Manual'}
                                 </span>
-                                <span className="text-[10.5px] text-zinc-500">
+                                <span className="text-[10.5px] text-muted-foreground">
                                   {new Date(log.createdAt).toLocaleString('id-ID', {
                                     day: '2-digit',
                                     month: 'short',
@@ -1152,19 +1152,19 @@ export function WalletsView({
                                   })}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-zinc-600 tabular-nums">
+                              <p className="text-[11px] text-muted-foreground tabular-nums">
                                 {formatIDR(log.previousBalance)} →{' '}
-                                <strong className="text-zinc-900">{formatIDR(log.newBalance)}</strong>
+                                <strong className="text-foreground">{formatIDR(log.newBalance)}</strong>
                               </p>
                               {log.note && (
-                                <p className="truncate text-[10.5px] text-zinc-500">{log.note}</p>
+                                <p className="truncate text-[10.5px] text-muted-foreground">{log.note}</p>
                               )}
                             </div>
 
                             <div className="flex shrink-0 items-center gap-1.5">
                               <span
                                 className={`text-xs font-semibold tabular-nums ${
-                                  log.delta >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                                  log.delta >= 0 ? 'text-income' : 'text-expense'
                                 }`}
                               >
                                 {log.delta >= 0 ? '+' : ''}
@@ -1174,7 +1174,7 @@ export function WalletsView({
                                 type="button"
                                 onClick={() => handleDeleteLog(log.id)}
                                 aria-label="Hapus log"
-                                className="rounded p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                                className="rounded p-1 text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                               >
                                 <Trash2 size={12} />
                               </button>
@@ -1188,21 +1188,21 @@ export function WalletsView({
               </div>
 
               {/* Modal Footer */}
-              <div className="flex items-center justify-between gap-2 border-t border-zinc-100 px-4 py-3 sm:px-5">
+              <div className="flex items-center justify-between gap-2 border-t border-border-subtle px-4 py-3 sm:px-5">
                 <button
                   type="button"
                   onClick={() => {
                     setDetailWalletId(null);
                     openEdit(detailWallet);
                   }}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-card-foreground hover:bg-muted"
                 >
                   <Pencil size={12} /> Edit Dompet
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDeleteWalletConfirm(detailWallet)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-expense-border bg-card px-3 text-xs font-medium text-expense hover:bg-expense-soft"
                 >
                   <Trash2 size={12} /> Hapus Dompet
                 </button>

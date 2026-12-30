@@ -94,7 +94,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       label: w.name,
       description: WALLET_SUBTYPE_LABEL[w.subType] ?? w.subType,
       trailing: (
-        <span className={w.kind === 'liability' ? 'text-rose-600' : 'text-zinc-600'}>
+        <span className={w.kind === 'liability' ? 'text-expense' : 'text-muted-foreground'}>
           {w.kind === 'liability' ? '-' : ''}
           {formatIDR(w.balance)}
         </span>
@@ -324,24 +324,24 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
 
   const accentClass =
     txType === 'income'
-      ? 'text-emerald-600'
+      ? 'text-income'
       : txType === 'expense'
-        ? 'text-rose-600'
-        : 'text-blue-600';
+        ? 'text-expense'
+        : 'text-primary';
 
   const inputCls =
-    'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+    'h-9 w-full rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground shadow-2xs outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/15';
 
   return (
     <form onSubmit={handleSubmit} className="min-w-0 max-w-full space-y-3 overflow-x-hidden">
       {/* Segmented Tabs (shadcn style) */}
-      <div className="grid grid-cols-4 gap-1 rounded-lg bg-zinc-100 p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1">
         {(
           [
-            { id: 'expense', label: 'Keluar', icon: TrendingDown, active: 'bg-white text-rose-600 shadow-2xs' },
-            { id: 'income', label: 'Masuk', icon: TrendingUp, active: 'bg-white text-emerald-600 shadow-2xs' },
-            { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight, active: 'bg-white text-blue-600 shadow-2xs' },
-            { id: 'debt_payment', label: 'Utang', icon: CreditCard, active: 'bg-white text-amber-700 shadow-2xs' },
+            { id: 'expense', label: 'Keluar', icon: TrendingDown, active: 'bg-card text-expense shadow-2xs' },
+            { id: 'income', label: 'Masuk', icon: TrendingUp, active: 'bg-card text-income shadow-2xs' },
+            { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight, active: 'bg-card text-primary shadow-2xs' },
+            { id: 'debt_payment', label: 'Utang', icon: CreditCard, active: 'bg-card text-warning shadow-2xs' },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -352,7 +352,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
               type="button"
               onClick={() => switchType(tab.id)}
               className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-medium transition ${
-                isActive ? tab.active : 'text-zinc-500 hover:text-zinc-900'
+                isActive ? tab.active : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               <Icon size={13} />
@@ -363,13 +363,13 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       </div>
 
       {/* Minimalist Receipt Scanner Row */}
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-input bg-muted/70 px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-blue-200 bg-blue-50 text-blue-600">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-info-border bg-info-soft text-info">
             {scanning ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
           </span>
           <div className="flex items-center gap-1.5 min-w-0">
-            <p className="truncate text-xs font-medium text-zinc-900">Scan Screenshot</p>
+            <p className="truncate text-xs font-medium text-foreground">Scan Screenshot</p>
             <InfoTooltip
               align="left"
               text="Upload screenshot bukti transfer/pembayaran (PNG/JPG/WebP). Saat login Supabase otomatis memakai AI server (Gemini → DeepSeek), atau OCR lokal gratis Tesseract.js jika offline."
@@ -380,7 +380,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
           type="button"
           disabled={scanning}
           onClick={() => fileInputRef.current?.click()}
-          className="h-7 shrink-0 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-60"
+          className="h-7 shrink-0 rounded-md border border-border bg-card px-2.5 text-[11px] font-medium text-card-foreground shadow-2xs transition hover:bg-muted hover:text-foreground disabled:opacity-60"
         >
           {scanning ? scanStatus || 'Membaca...' : 'Pilih Gambar'}
         </button>
@@ -405,8 +405,8 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         <div
           className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
             liveBudgetWarning.level === 'danger'
-              ? 'border-rose-200 bg-rose-50/70 text-rose-800'
-              : 'border-amber-200 bg-amber-50/70 text-amber-800'
+              ? 'border-expense-border bg-expense-soft/70 text-expense'
+              : 'border-warning-border bg-warning-soft/70 text-warning'
           }`}
         >
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
@@ -423,7 +423,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       {/* Wallets */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className={txType === 'transfer' || txType === 'debt_payment' ? '' : 'sm:col-span-2'}>
-          <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
             {txType === 'transfer' || txType === 'debt_payment' ? 'Dari Dompet' : 'Dompet'}
           </label>
           <Select
@@ -449,7 +449,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
 
         {(txType === 'transfer' || txType === 'debt_payment') && (
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+            <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
               {txType === 'debt_payment' ? 'Liabilitas Dibayar' : 'Ke Dompet'}
             </label>
             <Select
@@ -469,14 +469,14 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       {(txType === 'expense' || txType === 'income') && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-[11px] font-medium text-zinc-500">Kategori</label>
+            <label className="text-[11px] font-medium text-muted-foreground">Kategori</label>
             <button
               type="button"
               onClick={() => {
                 setMobileSheetOpen(false);
                 setActiveTab('categories');
               }}
-              className="text-[11px] font-medium text-blue-600 hover:underline"
+              className="text-[11px] font-medium text-primary hover:underline"
             >
               Kelola Kategori
             </button>
@@ -494,8 +494,8 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
                   }}
                   className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-xs font-medium transition ${
                     active
-                      ? 'border-blue-600 bg-blue-50/50 text-blue-950'
-                      : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                      ? 'border-primary bg-primary-soft/50 text-primary-soft-foreground'
+                      : 'border-border bg-card text-card-foreground hover:bg-muted'
                   }`}
                 >
                   <IconBadge name={cat.icon} color={cat.color} size="sm" />
@@ -508,11 +508,11 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
           {selectedCategory && (
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="text-[11px] font-medium text-zinc-500">Sub-Kategori</label>
+                <label className="text-[11px] font-medium text-muted-foreground">Sub-Kategori</label>
                 <button
                   type="button"
                   onClick={() => setShowQuickSub((v) => !v)}
-                  className="text-[11px] font-medium text-blue-600 hover:underline"
+                  className="text-[11px] font-medium text-primary hover:underline"
                 >
                   {showQuickSub ? 'Batal' : '+ Tambah Sub'}
                 </button>
@@ -527,8 +527,8 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
                       onClick={() => setSubCategoryId(sub.id)}
                       className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
                         active
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-card-foreground hover:bg-muted'
                       }`}
                     >
                       {sub.name}
@@ -553,7 +553,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
                       setQuickSubName('');
                       setShowQuickSub(false);
                     }}
-                    className="h-9 shrink-0 rounded-md bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700"
+                    className="h-9 shrink-0 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                   >
                     Tambah
                   </button>
@@ -567,11 +567,11 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       {/* Date, Time & Note */}
       <div className="grid grid-cols-2 gap-2">
         <div className="min-w-0">
-          <label className="mb-1 block text-[11px] font-medium text-zinc-500">Tanggal</label>
+          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Tanggal</label>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} min-w-0 max-w-full appearance-none`} />
         </div>
         <div className="min-w-0">
-          <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jam</label>
+          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Jam</label>
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputCls} min-w-0 max-w-full appearance-none`} />
         </div>
       </div>
@@ -594,16 +594,16 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
       </div>
 
       {items.length > 0 && (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2.5 text-xs">
-          <div className="mb-1.5 flex items-center justify-between font-medium text-zinc-700">
+        <div className="rounded-lg border border-border bg-muted/70 p-2.5 text-xs">
+          <div className="mb-1.5 flex items-center justify-between font-medium text-card-foreground">
             <span className="inline-flex items-center gap-1">
               <Receipt size={13} /> Item Struk ({items.length})
             </span>
-            <button type="button" onClick={() => setItems([])} className="text-[11px] text-rose-600 hover:underline">
+            <button type="button" onClick={() => setItems([])} className="text-[11px] text-expense hover:underline">
               Hapus
             </button>
           </div>
-          <ul className="space-y-1 text-zinc-600">
+          <ul className="space-y-1 text-muted-foreground">
             {items.map((it, idx) => (
               <li key={idx} className="flex justify-between gap-2">
                 <span className="truncate">
@@ -620,10 +620,10 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         <div
           className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
             feedback.kind === 'ok'
-              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
+              ? 'border-income-border bg-income-soft/70 text-income'
               : feedback.kind === 'warn'
-                ? 'border-amber-200 bg-amber-50/70 text-amber-800'
-                : 'border-rose-200 bg-rose-50/70 text-rose-800'
+                ? 'border-warning-border bg-warning-soft/70 text-warning'
+                : 'border-expense-border bg-expense-soft/70 text-expense'
           }`}
         >
           {feedback.kind === 'ok' ? (
@@ -639,7 +639,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
 
       <button
         type="submit"
-        className="h-10 w-full rounded-md bg-blue-600 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700 active:scale-[0.99]"
+        className="h-10 w-full rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary-hover active:scale-[0.99]"
       >
         Simpan Transaksi {numericAmount > 0 ? `· ${formatIDR(numericAmount)}` : ''}
       </button>

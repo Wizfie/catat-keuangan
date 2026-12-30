@@ -526,7 +526,7 @@ export function ReceivablesView({
   };
 
   const inputCls =
-    'h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+    'h-9 w-full rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground shadow-2xs outline-none focus:border-primary focus:ring-2 focus:ring-ring/15';
 
   const walletOptions = assetWallets.map((w) => ({
     value: w.id,
@@ -559,11 +559,11 @@ export function ReceivablesView({
     <div className="space-y-3 sm:space-y-4">
       {/* Header + 3 Summary Cards (hidden on mobile when inside a sub-page) */}
       {(!isMobileLayout || mobileSubView === null) && (
-        <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-5">
+        <section className="rounded-xl border border-border bg-card p-3.5 shadow-2xs sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-1.5">
-              <HandCoins size={16} className="text-blue-600" />
-              <h2 className="text-sm font-semibold text-zinc-950">Piutang</h2>
+              <HandCoins size={16} className="text-primary" />
+              <h2 className="text-sm font-semibold text-foreground">Piutang</h2>
               <InfoTooltip
                 align="left"
                 text="Terpisah dari saldo dompet secara default. Ketuk salah satu kartu untuk melihat daftar pelanggan. Jika nama sama, gunakan tombol + Tambah Utang atau opsi gabung otomatis agar tidak menjadi data ganda."
@@ -577,7 +577,7 @@ export function ReceivablesView({
                   onClick={() => void handleSendTelegramAlert()}
                   disabled={alertBusyId !== null}
                   title="Kirim ringkasan semua piutang belum lunas ke Bot Telegram"
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100 disabled:opacity-60"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-primary-soft-border bg-primary-soft px-2.5 text-[11px] font-medium text-primary-soft-foreground transition hover:bg-primary-soft/80 disabled:opacity-60"
                 >
                   {alertBusyId === '__ALL__' ? (
                     <Loader2 size={12} className="animate-spin" />
@@ -594,8 +594,8 @@ export function ReceivablesView({
                 title={cloudOk ? 'Tersinkron ke Supabase' : 'Klik untuk sync dengan Supabase'}
                 className={`inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition ${
                   cloudOk
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                    ? 'border-income-border bg-income-soft text-income'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted'
                 }`}
               >
                 {syncBusy ? (
@@ -610,7 +610,7 @@ export function ReceivablesView({
               <button
                 type="button"
                 onClick={openAdd}
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700"
+                className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
               >
                 <Plus size={14} /> Tambah
               </button>
@@ -624,25 +624,25 @@ export function ReceivablesView({
               onClick={() => openCardCategory('ALL')}
               className={`group flex items-center justify-between rounded-lg border p-3.5 text-left transition sm:block sm:p-3 ${
                 !isMobileLayout && filterKind === 'ALL'
-                  ? 'border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900/10'
-                  : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 hover:bg-zinc-50'
+                  ? 'border-foreground bg-muted ring-1 ring-foreground/10'
+                  : 'border-border bg-muted/60 hover:border-input hover:bg-muted'
               }`}
             >
               <div>
-                <p className="text-[11px] font-medium text-zinc-500">Total Belum Lunas</p>
-                <p className="mt-1 text-lg font-bold text-zinc-950 tabular-nums sm:text-base">
+                <p className="text-[11px] font-medium text-muted-foreground">Total Belum Lunas</p>
+                <p className="mt-1 text-lg font-bold text-foreground tabular-nums sm:text-base">
                   {formatIDR(summary.totalOpen)}
                 </p>
-                <p className="mt-0.5 text-[10px] text-zinc-500">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {summary.openCount} aktif
                   {summary.overdueCount > 0 && (
-                    <span className="ml-1.5 font-semibold text-rose-600">
+                    <span className="ml-1.5 font-semibold text-expense">
                       · {summary.overdueCount} lewat tempo
                     </span>
                   )}
                 </p>
               </div>
-              <ChevronRight size={18} className="shrink-0 text-zinc-400 transition group-hover:translate-x-0.5 sm:hidden" />
+              <ChevronRight size={18} className="shrink-0 text-subtle-foreground transition group-hover:translate-x-0.5 sm:hidden" />
             </button>
 
             <button
@@ -650,22 +650,22 @@ export function ReceivablesView({
               onClick={() => openCardCategory('business')}
               className={`group flex items-center justify-between rounded-lg border p-3.5 text-left transition sm:block sm:p-3 ${
                 !isMobileLayout && filterKind === 'business'
-                  ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600/20'
-                  : 'border-blue-200 bg-blue-50/50 hover:border-blue-300 hover:bg-blue-50'
+                  ? 'border-info bg-info-soft ring-1 ring-info/20'
+                  : 'border-info-border bg-info-soft/50 hover:border-info/50 hover:bg-info-soft'
               }`}
             >
               <div>
-                <p className="flex items-center gap-1 text-[11px] font-medium text-blue-700">
+                <p className="flex items-center gap-1 text-[11px] font-medium text-info">
                   <Briefcase size={11} /> Piutang Usaha
                 </p>
-                <p className="mt-1 text-lg font-bold text-blue-700 tabular-nums sm:text-base">
+                <p className="mt-1 text-lg font-bold text-info tabular-nums sm:text-base">
                   {formatIDR(summary.businessOpen)}
                 </p>
-                <p className="mt-0.5 text-[10px] text-blue-700/80">
+                <p className="mt-0.5 text-[10px] text-info/80">
                   {summary.businessOpenCount} pelanggan · terhubung ke Rekap Usaha
                 </p>
               </div>
-              <ChevronRight size={18} className="shrink-0 text-blue-400 transition group-hover:translate-x-0.5 sm:hidden" />
+              <ChevronRight size={18} className="shrink-0 text-info/70 transition group-hover:translate-x-0.5 sm:hidden" />
             </button>
 
             <button
@@ -673,28 +673,28 @@ export function ReceivablesView({
               onClick={() => openCardCategory('personal')}
               className={`group flex items-center justify-between rounded-lg border p-3.5 text-left transition sm:block sm:p-3 ${
                 !isMobileLayout && filterKind === 'personal'
-                  ? 'border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900/10'
-                  : 'border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 hover:bg-zinc-50'
+                  ? 'border-foreground bg-muted ring-1 ring-foreground/10'
+                  : 'border-border bg-muted/60 hover:border-input hover:bg-muted'
               }`}
             >
               <div>
-                <p className="flex items-center gap-1 text-[11px] font-medium text-zinc-600">
+                <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
                   <User size={11} /> Piutang Pribadi
                 </p>
-                <p className="mt-1 text-lg font-bold text-zinc-900 tabular-nums sm:text-base">
+                <p className="mt-1 text-lg font-bold text-foreground tabular-nums sm:text-base">
                   {formatIDR(summary.personalOpen)}
                 </p>
-                <p className="mt-0.5 text-[10px] text-zinc-500">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {summary.personalOpenCount} orang
                   {summary.settledCount > 0 ? ` · ${summary.settledCount} lunas` : ''}
                 </p>
               </div>
-              <ChevronRight size={18} className="shrink-0 text-zinc-400 transition group-hover:translate-x-0.5 sm:hidden" />
+              <ChevronRight size={18} className="shrink-0 text-subtle-foreground transition group-hover:translate-x-0.5 sm:hidden" />
             </button>
           </div>
 
           {feedback && (
-            <p className="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-800">
+            <p className="mt-3 rounded-md border border-income-border bg-income-soft px-3 py-1.5 text-[11px] font-medium text-income">
               {feedback}
             </p>
           )}
@@ -703,7 +703,7 @@ export function ReceivablesView({
 
       {/* Mobile Sub-page Header */}
       {isMobileLayout && mobileSubView !== null && (
-        <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs">
+        <section className="rounded-xl border border-border bg-card p-3.5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -712,7 +712,7 @@ export function ReceivablesView({
                 setShowForm(false);
                 setSearchQuery('');
               }}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-card-foreground hover:bg-muted"
             >
               <ArrowLeft size={14} /> Kembali
             </button>
@@ -723,7 +723,7 @@ export function ReceivablesView({
                   onClick={() => void handleSendTelegramAlert()}
                   disabled={alertBusyId !== null}
                   title="Kirim pengingat piutang ke Telegram"
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-medium text-blue-700 disabled:opacity-60"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-primary-soft-border bg-primary-soft px-2.5 text-[11px] font-medium text-primary-soft-foreground disabled:opacity-60"
                 >
                   {alertBusyId === '__ALL__' ? (
                     <Loader2 size={12} className="animate-spin" />
@@ -735,7 +735,7 @@ export function ReceivablesView({
               <button
                 type="button"
                 onClick={openAdd}
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700"
+                className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
               >
                 <Plus size={14} /> Tambah
               </button>
@@ -743,14 +743,14 @@ export function ReceivablesView({
           </div>
 
           <div className="mt-2.5 flex items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold text-zinc-950">{subPageTitle}</h2>
-            <span className="text-sm font-bold text-blue-600 tabular-nums">
+            <h2 className="text-sm font-semibold text-foreground">{subPageTitle}</h2>
+            <span className="text-sm font-bold text-primary tabular-nums">
               {formatIDR(subPageTotal)}
             </span>
           </div>
 
           {feedback && (
-            <p className="mt-2.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-800">
+            <p className="mt-2.5 rounded-md border border-income-border bg-income-soft px-3 py-1.5 text-[11px] font-medium text-income">
               {feedback}
             </p>
           )}
@@ -761,23 +761,23 @@ export function ReceivablesView({
       {showForm && (
         <form
           onSubmit={handleSave}
-          className="rounded-xl border border-blue-200 bg-white p-4 shadow-2xs space-y-3"
+          className="rounded-xl border border-primary-soft-border bg-card p-4 shadow-2xs space-y-3"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-zinc-900">
+            <h3 className="text-xs font-semibold text-foreground">
               {editingId ? 'Edit Piutang' : 'Tambah Catatan Piutang'}
             </h3>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              className="rounded p-1 text-subtle-foreground hover:bg-muted hover:text-foreground"
               aria-label="Tutup form"
             >
               <X size={14} />
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
             <button
               type="button"
               onClick={() => {
@@ -785,7 +785,7 @@ export function ReceivablesView({
                 setAffectWalletOnCreate(false);
               }}
               className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
-                kind === 'business' ? 'bg-white text-blue-700 font-semibold shadow-2xs' : 'text-zinc-500'
+                kind === 'business' ? 'bg-card text-info font-semibold shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               <Briefcase size={13} /> Usaha / Pelanggan
@@ -794,7 +794,7 @@ export function ReceivablesView({
               type="button"
               onClick={() => setKind('personal')}
               className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
-                kind === 'personal' ? 'bg-white text-zinc-950 font-semibold shadow-2xs' : 'text-zinc-500'
+                kind === 'personal' ? 'bg-card text-foreground font-semibold shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               <User size={13} /> Pribadi
@@ -803,7 +803,7 @@ export function ReceivablesView({
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                 {kind === 'business' ? 'Nama Pelanggan / Toko' : 'Nama Orang'}
               </label>
               <input
@@ -821,7 +821,7 @@ export function ReceivablesView({
               </datalist>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                 {duplicateCandidate && mergeWithMatch ? 'Tambahan Nominal (Rp)' : 'Nominal Piutang (Rp)'}
               </label>
               <CurrencyInput
@@ -836,7 +836,7 @@ export function ReceivablesView({
 
           {/* Duplicate-name smart merge notice */}
           {duplicateCandidate && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-900 space-y-1.5">
+            <div className="rounded-lg border border-warning-border bg-warning-soft p-2.5 text-[11px] text-warning space-y-1.5">
               <p>
                 Catatan atas nama <strong>{duplicateCandidate.counterparty}</strong> sudah ada (
                 {duplicateCandidate.status === 'settled'
@@ -869,7 +869,7 @@ export function ReceivablesView({
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="min-w-0">
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">Tanggal</label>
+              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Tanggal</label>
               <input
                 type="date"
                 value={startDate}
@@ -878,7 +878,7 @@ export function ReceivablesView({
               />
             </div>
             <div className="min-w-0">
-              <label className="mb-1 block text-[11px] font-medium text-zinc-500">Jatuh Tempo (Opsional)</label>
+              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Jatuh Tempo (Opsional)</label>
               <input
                 type="date"
                 value={dueDate}
@@ -889,7 +889,7 @@ export function ReceivablesView({
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-zinc-500">Keterangan / Keperluan (Opsional)</label>
+            <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Keterangan / Keperluan (Opsional)</label>
             <input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -899,13 +899,13 @@ export function ReceivablesView({
           </div>
 
           {!editingId && kind === 'personal' && assetWallets.length > 0 && (
-            <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50/60 p-2.5">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+            <div className="space-y-2 rounded-lg border border-border bg-muted/60 p-2.5">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-card-foreground">
                 <input
                   type="checkbox"
                   checked={affectWalletOnCreate}
                   onChange={(e) => setAffectWalletOnCreate(e.target.checked)}
-                  className="rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                  className="rounded border-input text-primary focus:ring-ring"
                 />
                 Catat ke Dompet Pribadi (kurangi saldo dompet)
               </label>
@@ -924,13 +924,13 @@ export function ReceivablesView({
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium text-card-foreground hover:bg-muted"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="h-8 rounded-md bg-blue-600 px-4 text-xs font-medium text-white hover:bg-blue-700"
+              className="h-8 rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
             >
               {editingId
                 ? 'Simpan Perubahan'
@@ -949,47 +949,47 @@ export function ReceivablesView({
             <div className="relative min-w-0 flex-1 sm:max-w-xs">
               <Search
                 size={14}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle-foreground"
               />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama pelanggan..."
-                className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-8 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                className="h-9 w-full rounded-lg border border-input bg-card pl-8 pr-8 text-xs font-medium text-foreground shadow-2xs outline-none focus:border-primary focus:ring-2 focus:ring-ring/15"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Hapus pencarian"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-400 hover:text-zinc-700"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-subtle-foreground hover:text-foreground"
                 >
                   <X size={13} />
                 </button>
               )}
             </div>
 
-            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-zinc-600">
+            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
               <input
                 type="checkbox"
                 checked={showSettled}
                 onChange={(e) => setShowSettled(e.target.checked)}
-                className="rounded border-zinc-300 text-blue-600"
+                className="rounded border-input text-primary"
               />
               Tampilkan lunas ({summary.settledCount})
             </label>
           </div>
 
           {filteredItems.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-200 bg-white px-4 py-10 text-center">
-              <HandCoins size={26} className="mx-auto text-zinc-300" />
-              <p className="mt-2 text-xs font-medium text-zinc-600">
+            <div className="rounded-xl border border-dashed border-border bg-card px-4 py-10 text-center">
+              <HandCoins size={26} className="mx-auto text-subtle-foreground/60" />
+              <p className="mt-2 text-xs font-medium text-muted-foreground">
                 {searchQuery.trim()
                   ? `Tidak ada pelanggan yang cocok dengan "${searchQuery.trim()}".`
                   : 'Belum ada piutang yang ditampilkan.'}
               </p>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
+              <p className="mt-0.5 text-[11px] text-subtle-foreground">
                 Klik <strong>+ Tambah</strong> untuk mencatat tagihan pelanggan atau uang yang dipinjamkan.
               </p>
             </div>
@@ -1016,57 +1016,57 @@ export function ReceivablesView({
                             label: 'Lunas',
                             icon: <CheckCircle2 size={15} />,
                             onClick: () => handleQuickSettle(item),
-                            className: 'bg-emerald-600 active:bg-emerald-700',
+                            className: 'bg-income-strong active:opacity-90',
                           }
                         : undefined
                     }
                     className={`rounded-xl border shadow-2xs transition ${
                       overdue
-                        ? 'border-rose-200'
+                        ? 'border-expense-border'
                         : item.status === 'settled'
-                          ? 'border-emerald-200/80'
-                          : 'border-zinc-200 hover:border-blue-300'
+                          ? 'border-income-border/80'
+                          : 'border-border hover:border-primary/50'
                     }`}
                   >
-                    <div className="group cursor-pointer bg-white p-3.5">
+                    <div className="group cursor-pointer bg-card p-3.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <h4 className="truncate text-sm font-semibold text-zinc-950">
+                            <h4 className="truncate text-sm font-semibold text-foreground">
                               {item.counterparty}
                             </h4>
                             <span
                               className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
                                 item.kind === 'business'
-                                  ? 'border-blue-200 bg-blue-50 text-blue-700'
-                                  : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                                  ? 'border-info-border bg-info-soft text-info'
+                                  : 'border-border bg-muted text-muted-foreground'
                               }`}
                             >
                               {item.kind === 'business' ? 'Usaha' : 'Pribadi'}
                             </span>
                             {item.status === 'settled' ? (
-                              <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-semibold text-income">
                                 <CheckCircle2 size={10} /> Lunas
                               </span>
                             ) : overdue ? (
-                              <span className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                              <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-semibold text-expense">
                                 Lewat {Math.abs(dueDelta ?? 0)} hr
                               </span>
                             ) : item.status === 'partial' ? (
-                              <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                              <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
                                 Sebagian
                               </span>
                             ) : null}
                           </div>
                           {item.description && (
-                            <p className="mt-0.5 truncate text-xs text-zinc-500">{item.description}</p>
+                            <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.description}</p>
                           )}
-                          <p className="mt-1 text-[11px] text-zinc-400">
+                          <p className="mt-1 text-[11px] text-subtle-foreground">
                             {formatDateID(item.startDate)}
                             {item.dueDate && item.status !== 'settled' && (
                               <>
                                 {' · '}
-                                <span className={overdue ? 'font-medium text-rose-600' : ''}>
+                                <span className={overdue ? 'font-medium text-expense' : ''}>
                                   Tempo {formatDateID(item.dueDate)}
                                   {dueDelta !== null && !overdue
                                     ? dueDelta === 0
@@ -1079,7 +1079,7 @@ export function ReceivablesView({
                             {item.payments.length > 0 && (
                               <>
                                 {' · '}
-                                <span className="text-zinc-500">{item.payments.length} riwayat</span>
+                                <span className="text-muted-foreground">{item.payments.length} riwayat</span>
                               </>
                             )}
                           </p>
@@ -1096,7 +1096,7 @@ export function ReceivablesView({
                                     handleQuickSettle(item);
                                   }}
                                   title="Tandai Lunas"
-                                  className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2 text-[11px] font-medium text-white hover:bg-emerald-700"
+                                  className="inline-flex h-7 items-center gap-1 rounded-md bg-income-strong px-2 text-[11px] font-medium text-income-foreground hover:opacity-90"
                                 >
                                   <CheckCircle2 size={12} /> Lunas
                                 </button>
@@ -1108,7 +1108,7 @@ export function ReceivablesView({
                                   openEdit(item);
                                 }}
                                 title="Edit piutang"
-                                className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                                className="rounded-md p-1.5 text-subtle-foreground hover:bg-muted hover:text-foreground"
                                 aria-label="Edit piutang"
                               >
                                 <Pencil size={13} />
@@ -1120,7 +1120,7 @@ export function ReceivablesView({
                                   handleDelete(item);
                                 }}
                                 title="Hapus piutang"
-                                className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                                className="rounded-md p-1.5 text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                                 aria-label="Hapus piutang"
                               >
                                 <Trash2 size={13} />
@@ -1129,16 +1129,16 @@ export function ReceivablesView({
                           )}
 
                           <div className="text-right">
-                            <p className="text-[10px] font-medium text-zinc-400">
+                            <p className="text-[10px] font-medium text-subtle-foreground">
                               {item.status === 'settled' ? 'Lunas' : 'Sisa'}
                             </p>
                             <p
                               className={`text-sm font-bold tabular-nums ${
                                 item.status === 'settled'
-                                  ? 'text-emerald-600'
+                                  ? 'text-income'
                                   : overdue
-                                    ? 'text-rose-600'
-                                    : 'text-zinc-950'
+                                    ? 'text-expense'
+                                    : 'text-foreground'
                               }`}
                             >
                               {formatIDR(item.status === 'settled' ? item.amount : remaining)}
@@ -1149,16 +1149,16 @@ export function ReceivablesView({
 
                       {/* Progress bar */}
                       <div className="mt-2.5">
-                        <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-500 tabular-nums">
+                        <div className="mb-1 flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
                           <span>
                             Terbayar {formatIDR(item.paidAmount)} / {formatIDR(item.amount)}
                           </span>
                           <span>{pct}%</span>
                         </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              item.status === 'settled' ? 'bg-emerald-500' : 'bg-blue-600'
+                              item.status === 'settled' ? 'bg-income' : 'bg-primary'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -1192,15 +1192,15 @@ export function ReceivablesView({
             role="dialog"
             aria-modal="true"
             aria-label={`Detail piutang ${detailItem.counterparty}`}
-            className="fixed inset-0 z-50 flex flex-col bg-white overflow-hidden"
+            className="fixed inset-0 z-50 flex flex-col bg-card overflow-hidden"
           >
             {/* Sticky Top Header */}
-            <header className="sticky top-0 z-10 shrink-0 border-b border-zinc-200 bg-white pt-[var(--safe-top)]">
+            <header className="sticky top-0 z-10 shrink-0 border-b border-border bg-card pt-[var(--safe-top)]">
               <div className="mx-auto flex w-full max-w-3xl items-start gap-3 px-4 py-3 sm:px-6 sm:py-4">
                 <button
                   type="button"
                   onClick={() => setDetailItemId(null)}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-card-foreground hover:bg-muted"
                 >
                   <ArrowLeft size={15} />
                   <span>Kembali</span>
@@ -1208,38 +1208,38 @@ export function ReceivablesView({
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="truncate text-base font-semibold text-zinc-950">
+                    <h3 className="truncate text-base font-semibold text-foreground">
                       {detailItem.counterparty}
                     </h3>
                     <span
                       className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
                         detailItem.kind === 'business'
-                          ? 'border-blue-200 bg-blue-50 text-blue-700'
-                          : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                          ? 'border-info-border bg-info-soft text-info'
+                          : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >
                       {detailItem.kind === 'business' ? 'Usaha' : 'Pribadi'}
                     </span>
                     {detailItem.status === 'settled' ? (
-                      <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                      <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-semibold text-income">
                         <CheckCircle2 size={10} /> Lunas
                       </span>
                     ) : overdue ? (
-                      <span className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                      <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-semibold text-expense">
                         Lewat {Math.abs(dueDelta ?? 0)} hr
                       </span>
                     ) : isDueToday ? (
-                      <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning">
                         Jatuh tempo hari ini
                       </span>
                     ) : detailItem.status === 'partial' ? (
-                      <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                      <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
                         Sebagian
                       </span>
                     ) : null}
                   </div>
                   {detailItem.description && (
-                    <p className="mt-1 line-clamp-2 text-xs text-zinc-500">
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                       {detailItem.description}
                     </p>
                   )}
@@ -1248,7 +1248,7 @@ export function ReceivablesView({
                 <button
                   type="button"
                   onClick={() => setDetailItemId(null)}
-                  className="shrink-0 rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                  className="shrink-0 rounded-md p-1.5 text-subtle-foreground hover:bg-muted hover:text-foreground"
                   aria-label="Tutup detail"
                 >
                   <X size={18} />
@@ -1265,14 +1265,14 @@ export function ReceivablesView({
                     role="alert"
                     className={`flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
                       overdue
-                        ? 'border-rose-200 bg-rose-50 text-rose-900'
-                        : 'border-amber-200 bg-amber-50 text-amber-900'
+                        ? 'border-expense-border bg-expense-soft text-expense'
+                        : 'border-warning-border bg-warning-soft text-warning'
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
                       <AlertTriangle
                         size={18}
-                        className={`mt-0.5 shrink-0 ${overdue ? 'text-rose-700' : 'text-amber-700'}`}
+                        className={`mt-0.5 shrink-0 ${overdue ? 'text-expense' : 'text-warning'}`}
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold">
@@ -1280,7 +1280,7 @@ export function ReceivablesView({
                             ? `Piutang melewati jatuh tempo ${Math.abs(dueDelta ?? 0)} hari`
                             : 'Jatuh tempo hari ini!'}
                         </p>
-                        <p className={`mt-0.5 text-[11px] ${overdue ? 'text-rose-800' : 'text-amber-800'}`}>
+                        <p className="mt-0.5 text-[11px] opacity-90">
                           {detailItem.dueDate ? `Tempo ${formatDateID(detailItem.dueDate)} · ` : ''}
                           Sisa tagihan <span className="font-semibold tabular-nums">{formatIDR(remaining)}</span>.
                           Kirim pengingat ke Telegram untuk menindaklanjuti.
@@ -1293,8 +1293,8 @@ export function ReceivablesView({
                       disabled={alertBusyId !== null}
                       className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition disabled:opacity-60 ${
                         overdue
-                          ? 'border-rose-200 bg-white text-rose-700 hover:bg-zinc-50'
-                          : 'border-amber-200 bg-white text-amber-800 hover:bg-zinc-50'
+                          ? 'border-expense-border bg-card text-expense hover:bg-muted'
+                          : 'border-warning-border bg-card text-warning hover:bg-muted'
                       }`}
                     >
                       {alertBusyId === detailItem.id ? (
@@ -1308,34 +1308,34 @@ export function ReceivablesView({
                 )}
 
                 {feedback && (
-                  <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                  <p className="rounded-lg border border-income-border bg-income-soft px-3 py-2 text-xs font-medium text-income">
                     {feedback}
                   </p>
                 )}
 
                 {/* Amount Summary Strip */}
-                <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-4">
+                <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-border bg-muted/70 p-3.5 sm:p-4">
                   <div>
-                    <p className="text-[11px] font-medium text-zinc-500">Total</p>
-                    <p className="mt-1 text-sm font-semibold text-zinc-900 tabular-nums sm:text-base">
+                    <p className="text-[11px] font-medium text-muted-foreground">Total</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground tabular-nums sm:text-base">
                       {formatIDR(detailItem.amount)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-medium text-zinc-500">Terbayar</p>
-                    <p className="mt-1 text-sm font-semibold text-emerald-600 tabular-nums sm:text-base">
+                    <p className="text-[11px] font-medium text-muted-foreground">Terbayar</p>
+                    <p className="mt-1 text-sm font-semibold text-income tabular-nums sm:text-base">
                       {formatIDR(detailItem.paidAmount)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-medium text-zinc-500">Sisa</p>
+                    <p className="text-[11px] font-medium text-muted-foreground">Sisa</p>
                     <p
                       className={`mt-1 text-sm font-bold tabular-nums sm:text-base ${
                         detailItem.status === 'settled'
-                          ? 'text-emerald-600'
+                          ? 'text-income'
                           : overdue
-                            ? 'text-rose-600'
-                            : 'text-blue-600'
+                            ? 'text-expense'
+                            : 'text-primary'
                       }`}
                     >
                       {formatIDR(remaining)}
@@ -1344,8 +1344,8 @@ export function ReceivablesView({
                 </div>
 
                 {/* Progress & Dates */}
-                <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4">
-                  <div className="flex items-center justify-between text-xs text-zinc-500">
+                <div className="space-y-2 rounded-xl border border-border bg-card p-3.5 sm:p-4">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>
                       Mulai {formatDateID(detailItem.startDate)}
                       {detailItem.dueDate && (
@@ -1354,9 +1354,9 @@ export function ReceivablesView({
                           <span
                             className={
                               overdue
-                                ? 'font-medium text-rose-600'
+                                ? 'font-medium text-expense'
                                 : isDueToday
-                                  ? 'font-medium text-amber-700'
+                                  ? 'font-medium text-warning'
                                   : ''
                             }
                           >
@@ -1365,12 +1365,12 @@ export function ReceivablesView({
                         </>
                       )}
                     </span>
-                    <span className="font-semibold tabular-nums text-zinc-700">{pct}%</span>
+                    <span className="font-semibold tabular-nums text-card-foreground">{pct}%</span>
                   </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-zinc-100">
+                  <div className="h-2.5 overflow-hidden rounded-full bg-muted">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        detailItem.status === 'settled' ? 'bg-emerald-500' : 'bg-blue-600'
+                        detailItem.status === 'settled' ? 'bg-income' : 'bg-primary'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -1384,7 +1384,7 @@ export function ReceivablesView({
                       <button
                         type="button"
                         onClick={() => handleQuickSettle(detailItem)}
-                        className="inline-flex h-9 flex-1 min-w-[160px] items-center justify-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
+                        className="inline-flex h-9 flex-1 min-w-[160px] items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary-hover"
                       >
                         <CheckCircle2 size={14} /> Lunasi ({formatIDR(remaining)})
                       </button>
@@ -1393,8 +1393,8 @@ export function ReceivablesView({
                         onClick={() => (isPaying ? setPayingId(null) : openPayDialog(detailItem))}
                         className={`inline-flex h-9 items-center gap-1 rounded-md border px-3.5 text-xs font-medium transition ${
                           isPaying
-                            ? 'border-blue-300 bg-blue-50 text-blue-700'
-                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                            ? 'border-primary-soft-border bg-primary-soft text-primary-soft-foreground'
+                            : 'border-border bg-card text-card-foreground hover:bg-muted'
                         }`}
                       >
                         Cicil
@@ -1406,8 +1406,8 @@ export function ReceivablesView({
                     onClick={() => (isAddingDebt ? setAddingDebtId(null) : openAddDebtDialog(detailItem))}
                     className={`inline-flex h-9 items-center gap-1 rounded-md border px-3.5 text-xs font-medium transition ${
                       isAddingDebt
-                        ? 'border-amber-300 bg-amber-50 text-amber-800'
-                        : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                        ? 'border-warning-border bg-warning-soft text-warning'
+                        : 'border-border bg-card text-card-foreground hover:bg-muted'
                     }`}
                   >
                     <Plus size={13} /> Utang
@@ -1418,7 +1418,7 @@ export function ReceivablesView({
                       onClick={() => void handleSendTelegramAlert(detailItem.id)}
                       disabled={alertBusyId !== null}
                       title="Kirim pengingat tagihan ke Telegram"
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-primary hover:bg-primary-soft disabled:opacity-50"
                       aria-label="Kirim pengingat Telegram"
                     >
                       {alertBusyId === detailItem.id ? (
@@ -1435,12 +1435,12 @@ export function ReceivablesView({
                 {isPaying && (
                   <form
                     onSubmit={(e) => handleConfirmPayment(e, detailItem)}
-                    className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4"
+                    className="space-y-3 rounded-xl border border-primary-soft-border bg-primary-soft/50 p-4"
                   >
-                    <p className="text-xs font-semibold text-blue-950">Catat Cicilan / Bayar Sebagian</p>
+                    <p className="text-xs font-semibold text-primary-soft-foreground">Catat Cicilan / Bayar Sebagian</p>
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div className="min-w-0">
-                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                        <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                           Nominal Cicil (Rp)
                         </label>
                         <CurrencyInput
@@ -1452,7 +1452,7 @@ export function ReceivablesView({
                         />
                       </div>
                       <div className="min-w-0">
-                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                        <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                           Tanggal Bayar
                         </label>
                         <input
@@ -1471,12 +1471,12 @@ export function ReceivablesView({
                     />
                     {detailItem.kind === 'personal' && assetWallets.length > 0 && (
                       <div className="space-y-2">
-                        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-card-foreground">
                           <input
                             type="checkbox"
                             checked={affectWalletOnPay}
                             onChange={(e) => setAffectWalletOnPay(e.target.checked)}
-                            className="rounded border-zinc-300 text-blue-600"
+                            className="rounded border-input text-primary"
                           />
                           Catat ke Dompet Pribadi (tambah saldo dompet)
                         </label>
@@ -1494,13 +1494,13 @@ export function ReceivablesView({
                       <button
                         type="button"
                         onClick={() => setPayingId(null)}
-                        className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                        className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium text-card-foreground hover:bg-muted"
                       >
                         Batal
                       </button>
                       <button
                         type="submit"
-                        className="h-8 rounded-md bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700"
+                        className="h-8 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                       >
                         Simpan Cicilan
                       </button>
@@ -1512,14 +1512,14 @@ export function ReceivablesView({
                 {isAddingDebt && (
                   <form
                     onSubmit={(e) => handleConfirmAddDebt(e, detailItem)}
-                    className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4"
+                    className="space-y-3 rounded-xl border border-warning-border bg-warning-soft/50 p-4"
                   >
-                    <p className="text-xs font-semibold text-amber-900">
+                    <p className="text-xs font-semibold text-warning">
                       Tambah Utang untuk {detailItem.counterparty}
                     </p>
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div className="min-w-0">
-                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                        <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                           Tambahan (Rp)
                         </label>
                         <CurrencyInput
@@ -1531,7 +1531,7 @@ export function ReceivablesView({
                         />
                       </div>
                       <div className="min-w-0">
-                        <label className="mb-1 block text-[11px] font-medium text-zinc-600">
+                        <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                           Jatuh Tempo (Opsional)
                         </label>
                         <input
@@ -1550,12 +1550,12 @@ export function ReceivablesView({
                     />
                     {detailItem.kind === 'personal' && assetWallets.length > 0 && (
                       <div className="space-y-2">
-                        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-card-foreground">
                           <input
                             type="checkbox"
                             checked={affectWalletOnAddDebt}
                             onChange={(e) => setAffectWalletOnAddDebt(e.target.checked)}
-                            className="rounded border-zinc-300 text-blue-600"
+                            className="rounded border-input text-primary"
                           />
                           Catat ke Dompet Pribadi (kurangi saldo dompet)
                         </label>
@@ -1573,13 +1573,13 @@ export function ReceivablesView({
                       <button
                         type="button"
                         onClick={() => setAddingDebtId(null)}
-                        className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                        className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium text-card-foreground hover:bg-muted"
                       >
                         Batal
                       </button>
                       <button
                         type="submit"
-                        className="h-8 rounded-md bg-blue-600 px-3.5 text-xs font-medium text-white hover:bg-blue-700"
+                        className="h-8 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                       >
                         Tambahkan
                       </button>
@@ -1588,17 +1588,17 @@ export function ReceivablesView({
                 )}
 
                 {/* Historical Timeline */}
-                <div className="space-y-2.5 border-t border-zinc-100 pt-4">
+                <div className="space-y-2.5 border-t border-border-subtle pt-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
-                      <History size={14} className="text-blue-600" /> Riwayat & Historical
+                    <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <History size={14} className="text-primary" /> Riwayat & Historical
                     </h4>
-                    <span className="text-[11px] text-zinc-400">
+                    <span className="text-[11px] text-subtle-foreground">
                       {detailItem.payments.length} pembayaran
                     </span>
                   </div>
 
-                  <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-1">
+                  <div className="divide-y divide-border-subtle rounded-xl border border-border bg-muted/50 px-3.5 py-1">
                     {detailItem.payments.map((p) => (
                       <div
                         key={p.id}
@@ -1606,22 +1606,22 @@ export function ReceivablesView({
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-emerald-700 tabular-nums">
+                            <span className="font-semibold text-income tabular-nums">
                               +{formatIDR(p.amount)}
                             </span>
-                            <span className="text-zinc-500">{formatDateID(p.date)}</span>
+                            <span className="text-muted-foreground">{formatDateID(p.date)}</span>
                             {p.walletName && (
-                              <span className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] text-zinc-600">
+                              <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
                                 → {p.walletName}
                               </span>
                             )}
                           </div>
-                          {p.note && <p className="mt-0.5 text-[11px] text-zinc-500">{p.note}</p>}
+                          {p.note && <p className="mt-0.5 text-[11px] text-muted-foreground">{p.note}</p>}
                         </div>
                         <button
                           type="button"
                           onClick={() => handleDeletePayment(detailItem, p.id)}
-                          className="shrink-0 rounded p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                          className="shrink-0 rounded p-1.5 text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                           aria-label="Hapus riwayat pembayaran"
                         >
                           <Trash2 size={13} />
@@ -1630,17 +1630,17 @@ export function ReceivablesView({
                     ))}
 
                     {/* Baseline creation entry */}
-                    <div className="flex items-center justify-between gap-2 py-2.5 text-xs text-zinc-500">
+                    <div className="flex items-center justify-between gap-2 py-2.5 text-xs text-muted-foreground">
                       <div className="min-w-0">
-                        <span className="font-medium text-zinc-700">Piutang dicatat</span>
+                        <span className="font-medium text-card-foreground">Piutang dicatat</span>
                         <span className="ml-1.5">{formatDateID(detailItem.startDate)}</span>
                         {detailItem.description && (
-                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                          <p className="mt-0.5 text-[11px] text-subtle-foreground">
                             {detailItem.description}
                           </p>
                         )}
                       </div>
-                      <span className="shrink-0 font-semibold text-zinc-800 tabular-nums">
+                      <span className="shrink-0 font-semibold text-foreground tabular-nums">
                         {formatIDR(detailItem.amount)}
                       </span>
                     </div>
@@ -1648,18 +1648,18 @@ export function ReceivablesView({
                 </div>
 
                 {/* Footer Edit & Delete */}
-                <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-4">
+                <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-4">
                   <button
                     type="button"
                     onClick={() => openEdit(detailItem)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3.5 text-xs font-medium text-card-foreground hover:bg-muted"
                   >
                     <Pencil size={13} /> Edit
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(detailItem)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-expense-border bg-card px-3.5 text-xs font-medium text-expense hover:bg-expense-soft"
                   >
                     <Trash2 size={13} /> Hapus Piutang
                   </button>

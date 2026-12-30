@@ -85,22 +85,22 @@ export function TransactionsView() {
   }, [filtered]);
 
   const typeOptions: SelectOption<'all' | TransactionType>[] = [
-    { value: 'all', label: 'Semua Tipe', icon: <Layers size={13} className="text-zinc-500" /> },
-    { value: 'expense', label: 'Pengeluaran', icon: <TrendingDown size={13} className="text-rose-600" /> },
-    { value: 'income', label: 'Pemasukan', icon: <TrendingUp size={13} className="text-emerald-600" /> },
-    { value: 'transfer', label: 'Transfer', icon: <ArrowLeftRight size={13} className="text-blue-600" /> },
-    { value: 'debt_payment', label: 'Bayar Utang', icon: <CreditCard size={13} className="text-amber-600" /> },
+    { value: 'all', label: 'Semua Tipe', icon: <Layers size={13} className="text-muted-foreground" /> },
+    { value: 'expense', label: 'Pengeluaran', icon: <TrendingDown size={13} className="text-expense" /> },
+    { value: 'income', label: 'Pemasukan', icon: <TrendingUp size={13} className="text-income" /> },
+    { value: 'transfer', label: 'Transfer', icon: <ArrowLeftRight size={13} className="text-primary" /> },
+    { value: 'debt_payment', label: 'Bayar Utang', icon: <CreditCard size={13} className="text-warning" /> },
   ];
 
   const walletOptions = useMemo<SelectOption[]>(() => {
     const ordered = [...wallets].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'asset' ? -1 : 1));
     return [
-      { value: 'all', label: 'Semua Dompet', icon: <Wallet size={13} className="text-zinc-500" /> },
+      { value: 'all', label: 'Semua Dompet', icon: <Wallet size={13} className="text-muted-foreground" /> },
       ...ordered.map((w) => ({
         value: w.id,
         label: w.name,
         trailing: (
-          <span className={w.kind === 'liability' ? 'text-rose-600' : 'text-zinc-500'}>
+          <span className={w.kind === 'liability' ? 'text-expense' : 'text-muted-foreground'}>
             {w.kind === 'liability' ? '-' : ''}
             {formatIDR(w.balance)}
           </span>
@@ -112,51 +112,51 @@ export function TransactionsView() {
   }, [wallets]);
 
   const sourceOptions: SelectOption<'all' | 'web' | 'telegram' | 'receipt'>[] = [
-    { value: 'all', label: 'Semua Sumber', icon: <Filter size={13} className="text-zinc-500" /> },
-    { value: 'web', label: 'Web / Mobile', icon: <Monitor size={13} className="text-zinc-600" /> },
-    { value: 'telegram', label: 'Bot Telegram', icon: <Bot size={13} className="text-blue-600" /> },
-    { value: 'receipt', label: 'Scan Struk', icon: <Camera size={13} className="text-blue-600" /> },
+    { value: 'all', label: 'Semua Sumber', icon: <Filter size={13} className="text-muted-foreground" /> },
+    { value: 'web', label: 'Web / Mobile', icon: <Monitor size={13} className="text-muted-foreground" /> },
+    { value: 'telegram', label: 'Bot Telegram', icon: <Bot size={13} className="text-primary" /> },
+    { value: 'receipt', label: 'Scan Struk', icon: <Camera size={13} className="text-primary" /> },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3">
+      <div className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
-              <h2 className="text-base font-semibold tracking-tight text-zinc-950">Riwayat Transaksi</h2>
+              <h2 className="text-base font-semibold tracking-tight text-foreground">Riwayat Transaksi</h2>
               {isMobileLayout && (
                 <InfoTooltip align="left" text="Geser kiri atau tekan lama baris transaksi untuk menghapus." />
               )}
             </div>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               {showAllMonths ? 'Semua periode' : formatPeriodRangeLabel(selectedMonth, monthCutoffDay)} · {filtered.length} catatan
             </p>
           </div>
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-600">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
             <input
               type="checkbox"
               checked={showAllMonths}
               onChange={(e) => setShowAllMonths(e.target.checked)}
-              className="rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+              className="rounded border-input text-primary focus:ring-ring"
             />
             Semua Bulan
           </label>
         </div>
 
         <div className="relative">
-          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle-foreground" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cari catatan, merchant, kategori, atau sub-kategori..."
-            className="h-9 w-full rounded-md border border-zinc-200 bg-white pl-9 pr-3 text-xs shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+            className="h-9 w-full rounded-md border border-input bg-card pl-9 pr-3 text-xs text-foreground shadow-2xs outline-none focus:border-primary focus:ring-2 focus:ring-ring/15"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
             <Filter size={12} /> Filter:
           </span>
           <Select
@@ -193,16 +193,16 @@ export function TransactionsView() {
           />
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-zinc-100 bg-zinc-50/70 px-3 py-2 text-xs text-zinc-600">
+        <div className="flex items-center justify-between rounded-lg border border-border-subtle bg-muted/70 px-3 py-2 text-xs text-muted-foreground">
           <span>
-            Masuk: <strong className="text-emerald-600 tabular-nums">{formatIDR(totals.inc)}</strong>
+            Masuk: <strong className="text-income tabular-nums">{formatIDR(totals.inc)}</strong>
           </span>
           <span>
-            Keluar: <strong className="text-rose-600 tabular-nums">{formatIDR(totals.exp)}</strong>
+            Keluar: <strong className="text-expense tabular-nums">{formatIDR(totals.exp)}</strong>
           </span>
           <span>
             Selisih:{' '}
-            <strong className={`tabular-nums ${totals.inc - totals.exp >= 0 ? 'text-blue-600' : 'text-rose-600'}`}>
+            <strong className={`tabular-nums ${totals.inc - totals.exp >= 0 ? 'text-primary' : 'text-expense'}`}>
               {formatIDR(totals.inc - totals.exp, true)}
             </strong>
           </span>
@@ -210,7 +210,7 @@ export function TransactionsView() {
       </div>
 
       {groupedByDate.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-200 bg-white py-12 text-center text-xs text-zinc-400">
+        <div className="rounded-xl border border-dashed border-border bg-card py-12 text-center text-xs text-subtle-foreground">
           Tidak ada transaksi yang cocok.
         </div>
       ) : (
@@ -219,15 +219,15 @@ export function TransactionsView() {
             const dayExp = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
             const dayInc = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
             return (
-              <div key={dateStr} className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xs">
-                <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/70 px-4 py-2 text-xs font-medium text-zinc-600">
+              <div key={dateStr} className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
+                <div className="flex items-center justify-between border-b border-border-subtle bg-muted/70 px-4 py-2 text-xs font-medium text-muted-foreground">
                   <span>{formatDateID(dateStr)}</span>
                   <span className="flex gap-3 tabular-nums">
-                    {dayInc > 0 && <span className="text-emerald-600">+{formatIDR(dayInc)}</span>}
-                    {dayExp > 0 && <span className="text-rose-600">-{formatIDR(dayExp)}</span>}
+                    {dayInc > 0 && <span className="text-income">+{formatIDR(dayInc)}</span>}
+                    {dayExp > 0 && <span className="text-expense">-{formatIDR(dayExp)}</span>}
                   </span>
                 </div>
-                <div className="divide-y divide-zinc-100">
+                <div className="divide-y divide-border-subtle">
                   {list.map((tx) => {
                     const cat = tx.categoryId ? catMap.get(tx.categoryId) : undefined;
                     const sub = cat?.subCategories.find((s) => s.id === tx.subCategoryId);
@@ -247,7 +247,7 @@ export function TransactionsView() {
                       >
                         <div
                           className={`group flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition ${
-                            selected ? 'bg-blue-50/60' : 'hover:bg-zinc-50/80'
+                            selected ? 'bg-primary-soft/60' : 'hover:bg-muted/80'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -257,11 +257,11 @@ export function TransactionsView() {
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <p className="truncate text-sm font-medium text-zinc-900">{label}</p>
-                                {tx.source === 'telegram' && <Bot size={12} className="shrink-0 text-blue-600" />}
-                                {tx.source === 'receipt' && <Camera size={12} className="shrink-0 text-blue-600" />}
+                                <p className="truncate text-sm font-medium text-foreground">{label}</p>
+                                {tx.source === 'telegram' && <Bot size={12} className="shrink-0 text-primary" />}
+                                {tx.source === 'receipt' && <Camera size={12} className="shrink-0 text-primary" />}
                               </div>
-                              <p className="truncate text-xs text-zinc-500">
+                              <p className="truncate text-xs text-muted-foreground">
                                 {cat ? `${cat.name}${sub ? ` / ${sub.name}` : ''}` : tx.type === 'debt_payment' ? 'Bayar Utang' : 'Transfer'}{' '}
                                 · {wallet?.name}
                                 {toWallet ? ` → ${toWallet.name}` : ''} · {tx.time}
@@ -273,10 +273,10 @@ export function TransactionsView() {
                             <span
                               className={`text-sm font-semibold tabular-nums ${
                                 tx.type === 'income'
-                                  ? 'text-emerald-600'
+                                  ? 'text-income'
                                   : tx.type === 'expense'
-                                    ? 'text-zinc-950'
-                                    : 'text-blue-600'
+                                    ? 'text-foreground'
+                                    : 'text-primary'
                               }`}
                             >
                               {tx.type === 'expense' ? '-' : tx.type === 'income' ? '+' : ''}
@@ -289,7 +289,7 @@ export function TransactionsView() {
                                   e.stopPropagation();
                                   deleteTransaction(tx.id);
                                 }}
-                                className="rounded-md p-1.5 text-zinc-300 opacity-0 transition group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                                className="rounded-md p-1.5 text-subtle-foreground opacity-0 transition group-hover:opacity-100 hover:bg-expense-soft hover:text-expense"
                                 aria-label="Hapus transaksi"
                               >
                                 <Trash2 size={14} />

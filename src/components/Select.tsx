@@ -320,7 +320,7 @@ export function Select<T extends string = string>({
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className={`dropdown-popover fixed z-[70] overflow-y-auto overscroll-contain rounded-lg border border-zinc-200 bg-white p-1 shadow-lg ${
+            className={`dropdown-popover fixed z-[70] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 shadow-lg ${
               coords.placement === 'top' ? 'dropdown-from-bottom' : 'dropdown-from-top'
             } ${menuClassName}`}
             style={{
@@ -332,15 +332,15 @@ export function Select<T extends string = string>({
             }}
           >
             {options.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-zinc-400">Tidak ada pilihan</div>
+              <div className="px-3 py-4 text-center text-xs text-subtle-foreground">Tidak ada pilihan</div>
             ) : (
               groupedSections.map((section, sIdx) => (
                 <div
                   key={section.group ?? `sec-${sIdx}`}
-                  className={sIdx > 0 && hasGroups ? 'mt-1 border-t border-zinc-100 pt-1' : ''}
+                  className={sIdx > 0 && hasGroups ? 'mt-1 border-t border-border-subtle pt-1' : ''}
                 >
                   {section.group && (
-                    <div className="px-2.5 py-1.5 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                    <div className="px-2.5 py-1.5 text-[10px] font-semibold tracking-wider text-subtle-foreground uppercase">
                       {section.group}
                     </div>
                   )}
@@ -374,10 +374,10 @@ export function Select<T extends string = string>({
                               : 'cursor-pointer'
                           } ${
                             isSelected
-                              ? 'bg-blue-50/70 text-blue-700 font-semibold'
+                              ? 'bg-primary-soft/70 text-primary-soft-foreground font-semibold'
                               : isActive
-                                ? 'bg-zinc-100 text-zinc-950'
-                                : 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950'
+                                ? 'bg-muted text-foreground'
+                                : 'text-card-foreground hover:bg-muted hover:text-foreground'
                           }`}
                         >
                           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -391,7 +391,7 @@ export function Select<T extends string = string>({
                               {option.description && (
                                 <div
                                   className={`truncate text-[11px] font-normal leading-snug ${
-                                    isSelected ? 'text-blue-700 opacity-80' : 'text-zinc-500'
+                                    isSelected ? 'text-primary-soft-foreground opacity-80' : 'text-muted-foreground'
                                   }`}
                                 >
                                   {option.description}
@@ -404,7 +404,7 @@ export function Select<T extends string = string>({
                             {option.trailing && (
                               <span
                                 className={`text-[11px] font-medium tabular-nums ${
-                                  isSelected ? 'text-blue-700' : 'text-zinc-500'
+                                  isSelected ? 'text-primary-soft-foreground' : 'text-muted-foreground'
                                 }`}
                               >
                                 {option.trailing}
@@ -412,7 +412,7 @@ export function Select<T extends string = string>({
                             )}
                             <span
                               className={`flex h-4 w-4 shrink-0 items-center justify-center ${
-                                isSelected ? 'text-blue-600' : 'opacity-0'
+                                isSelected ? 'text-primary' : 'opacity-0'
                               }`}
                               aria-hidden="true"
                             >
@@ -453,10 +453,10 @@ export function Select<T extends string = string>({
           fullWidth ? 'w-full' : 'w-auto'
         } ${minWidthClass ?? ''} ${
           disabled
-            ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 text-zinc-400'
+            ? 'cursor-not-allowed border-border bg-muted text-subtle-foreground'
             : open
-              ? 'border-blue-600 bg-white text-zinc-900 ring-2 ring-blue-600/15'
-              : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50/80 focus-visible:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/15'
+              ? 'border-primary bg-card text-foreground ring-2 ring-ring/15'
+              : 'border-input bg-card text-foreground hover:bg-muted/80 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/15'
         } ${className}`}
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
@@ -474,14 +474,14 @@ export function Select<T extends string = string>({
               </>
             )
           ) : (
-            <span className="truncate text-zinc-400">{placeholder}</span>
+            <span className="truncate text-subtle-foreground">{placeholder}</span>
           )}
         </span>
         <ChevronDown
           size={14}
           strokeWidth={2}
-          className={`shrink-0 text-zinc-400 transition-transform duration-150 ${
-            open ? 'rotate-180 text-blue-600' : ''
+          className={`shrink-0 text-subtle-foreground transition-transform duration-150 ${
+            open ? 'rotate-180 text-primary' : ''
           }`}
           aria-hidden="true"
         />

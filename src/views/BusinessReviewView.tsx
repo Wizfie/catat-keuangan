@@ -114,10 +114,10 @@ function MoneyInput({
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1">
-          <label className="truncate text-[11px] font-medium text-zinc-700">{label}</label>
+          <label className="truncate text-[11px] font-medium text-foreground">{label}</label>
           {tooltip && <InfoTooltip align="left" text={tooltip} />}
           {badge && (
-            <span className="shrink-0 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.2 text-[9.5px] font-medium text-blue-700">
+            <span className="shrink-0 rounded border border-primary-soft-border bg-primary-soft px-1.5 py-0.2 text-[9.5px] font-medium text-primary-soft-foreground">
               {badge}
             </span>
           )}
@@ -129,14 +129,14 @@ function MoneyInput({
               setNegPrefix(false);
               quickAction.onClick();
             }}
-            className="shrink-0 text-[10px] font-medium text-blue-600 hover:underline"
+            className="shrink-0 text-[10px] font-medium text-primary hover:underline"
           >
             {quickAction.label}
           </button>
         )}
       </div>
       <div className="relative">
-        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-zinc-400">
+        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-subtle-foreground">
           Rp
         </span>
         <input
@@ -154,12 +154,12 @@ function MoneyInput({
             onChange(parseNullableAmount(raw, allowNegative));
           }}
           placeholder={placeholder}
-          className={`h-9 w-full rounded-md border pl-8 pr-2.5 text-right text-xs font-semibold tabular-nums outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 ${
+          className={`h-9 w-full rounded-md border pl-8 pr-2.5 text-right text-xs font-semibold tabular-nums outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/15 ${
             highlightEmpty && isEmpty
-              ? 'border-amber-300 bg-amber-50/50 text-zinc-900 placeholder:text-zinc-400'
+              ? 'border-warning-border bg-warning-soft/50 text-foreground placeholder:text-subtle-foreground'
               : isNegative
-                ? 'border-rose-200 bg-rose-50/40 text-rose-600'
-                : 'border-zinc-200 bg-white text-zinc-950'
+                ? 'border-expense-border bg-expense-soft/40 text-expense'
+                : 'border-input bg-card text-foreground'
           }`}
         />
       </div>
@@ -551,15 +551,15 @@ export function BusinessReviewView() {
   return (
     <div className="space-y-4">
       {/* Header & Mode Switcher */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <BriefcaseBusiness size={17} />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="text-base font-semibold tracking-tight text-zinc-950">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
                   Rekap Usaha Bulanan
                 </h2>
                 <InfoTooltip
@@ -567,7 +567,7 @@ export function BusinessReviewView() {
                   text="Uang Bisnis Baru = Total Uang Semua Tempat − Sisa Dompet Pribadi − Gaji Tgl 26 (jika belum masuk dompet) − CC/PayLater − Hutang Usaha + Piutang Pelanggan. Keuntungan = Uang Bisnis Baru − Uang Bisnis Sebelumnya."
                 />
               </div>
-              <p className="truncate text-[11px] text-zinc-500">
+              <p className="truncate text-[11px] text-muted-foreground">
                 Pisahkan uang bisnis & pribadi · Saldo bisnis diperbarui saat Tutup Buku
               </p>
             </div>
@@ -577,8 +577,8 @@ export function BusinessReviewView() {
             <span
               className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium ${
                 cloudInfo.connected
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                  : 'border-zinc-200 bg-zinc-50 text-zinc-500'
+                  ? 'border-income-border bg-income-soft text-income-foreground'
+                  : 'border-border bg-muted text-muted-foreground'
               }`}
             >
               <Cloud size={12} /> {cloudInfo.text}
@@ -591,7 +591,7 @@ export function BusinessReviewView() {
                   setFeedback({ ok: res.ok, text: res.message })
                 )
               }
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
             >
               {cloudBusy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
               Sync
@@ -599,15 +599,15 @@ export function BusinessReviewView() {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-zinc-100 pt-3.5">
-          <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-xs font-medium">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-border-subtle pt-3.5">
+          <div className="inline-flex rounded-md bg-muted p-0.5 text-xs font-medium">
             <button
               type="button"
               onClick={() => setSubTab('input')}
               className={`rounded-sm px-3 py-1.5 transition ${
                 subTab === 'input'
-                  ? 'bg-white text-zinc-950 shadow-2xs'
-                  : 'text-zinc-500 hover:text-zinc-900'
+                  ? 'bg-card text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               Input & Rekap
@@ -617,8 +617,8 @@ export function BusinessReviewView() {
               onClick={() => setSubTab('trend')}
               className={`rounded-sm px-3 py-1.5 transition ${
                 subTab === 'trend'
-                  ? 'bg-white text-zinc-950 shadow-2xs'
-                  : 'text-zinc-500 hover:text-zinc-900'
+                  ? 'bg-card text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               Tren & Riwayat ({closings.length})
@@ -627,18 +627,18 @@ export function BusinessReviewView() {
 
           {subTab === 'input' && (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center rounded-md border border-zinc-200 bg-white p-0.5 shadow-2xs">
+              <div className="inline-flex items-center rounded-md border border-border bg-card p-0.5 shadow-2xs">
                 <button
                   type="button"
                   onClick={() =>
                     patchDraft({ periodKey: shiftPeriodKey(draft.periodKey, -1) }, false)
                   }
-                  className="flex h-7 w-7 items-center justify-center rounded-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                  className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                   aria-label="Bulan sebelumnya"
                 >
                   <ChevronLeft size={14} />
                 </button>
-                <span className="min-w-[110px] px-2 text-center text-xs font-semibold text-zinc-900">
+                <span className="min-w-[110px] px-2 text-center text-xs font-semibold text-foreground">
                   {formatPeriodFullID(draft.periodKey)}
                 </span>
                 <button
@@ -646,7 +646,7 @@ export function BusinessReviewView() {
                   onClick={() =>
                     patchDraft({ periodKey: shiftPeriodKey(draft.periodKey, 1) }, false)
                   }
-                  className="flex h-7 w-7 items-center justify-center rounded-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                  className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                   aria-label="Bulan berikutnya"
                 >
                   <ChevronRight size={14} />
@@ -656,7 +656,7 @@ export function BusinessReviewView() {
               <button
                 type="button"
                 onClick={handleRefreshAutoFields}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-3 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary-soft-border bg-primary-soft px-3 text-xs font-medium text-primary-soft-foreground hover:bg-primary-soft/80"
               >
                 <RotateCcw size={13} /> Segarkan Otomatis
               </button>
@@ -668,8 +668,8 @@ export function BusinessReviewView() {
           <div
             className={`mt-3 rounded-lg border px-3 py-2 text-xs font-medium ${
               feedback.ok
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-rose-200 bg-rose-50 text-rose-700'
+                ? 'border-income-border bg-income-soft text-income-foreground'
+                : 'border-expense-border bg-expense-soft text-expense-foreground'
             }`}
           >
             {feedback.text}
@@ -686,7 +686,7 @@ export function BusinessReviewView() {
                 label: 'Uang Bisnis Baru',
                 value: calc.netBusinessPosition,
                 sub: 'Posisi bersih bulan berikutnya',
-                cls: calc.netBusinessPosition < 0 ? 'text-rose-600' : 'text-blue-600',
+                cls: calc.netBusinessPosition < 0 ? 'text-expense' : 'text-primary',
               },
               {
                 label:
@@ -700,33 +700,33 @@ export function BusinessReviewView() {
                     ? 'Bisnis Baru − Bisnis Sebelumnya'
                     : 'Bulan pertama (acuan awal)',
                 cls: !calc.isComplete
-                  ? 'text-zinc-400'
+                  ? 'text-subtle-foreground'
                   : calc.profit >= 0
-                    ? 'text-emerald-600'
-                    : 'text-rose-600',
+                    ? 'text-income'
+                    : 'text-expense',
               },
               {
                 label: 'Kas Usaha Murni',
                 value: calc.pureBusinessCash,
                 sub: 'Total Uang − Pribadi − Gaji Baru',
-                cls: calc.pureBusinessCash < 0 ? 'text-rose-600' : 'text-zinc-950',
+                cls: calc.pureBusinessCash < 0 ? 'text-expense' : 'text-foreground',
               },
               {
                 label: 'Total Kewajiban',
                 value: calc.totalLiabilities,
                 sub: `Piutang +${formatCompactIDR(calc.receivables)}`,
-                cls: calc.totalLiabilities > 0 ? 'text-rose-600' : 'text-zinc-950',
+                cls: calc.totalLiabilities > 0 ? 'text-expense' : 'text-foreground',
               },
             ].map((card) => (
               <div
                 key={card.label}
-                className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs"
+                className="rounded-xl border border-border bg-card p-3.5 shadow-2xs"
               >
-                <p className="text-[11px] font-medium text-zinc-500">{card.label}</p>
+                <p className="text-[11px] font-medium text-muted-foreground">{card.label}</p>
                 <p className={`mt-1 text-lg font-bold tracking-tight tabular-nums ${card.cls}`}>
                   {formatIDR(card.value)}
                 </p>
-                <p className="mt-0.5 truncate text-[10px] text-zinc-400">{card.sub}</p>
+                <p className="mt-0.5 truncate text-[10px] text-subtle-foreground">{card.sub}</p>
               </div>
             ))}
           </div>
@@ -736,9 +736,9 @@ export function BusinessReviewView() {
             <div className="space-y-4">
               {/* Wallet Mapping Strip */}
               {assetWallets.length > 0 && (
-                <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+                <section className="rounded-xl border border-border bg-card p-4 shadow-2xs">
                   <div className="mb-2.5 flex items-center gap-1.5">
-                    <h3 className="text-xs font-semibold text-zinc-900">Dompet Acuan</h3>
+                    <h3 className="text-xs font-semibold text-foreground">Dompet Acuan</h3>
                     <InfoTooltip
                       align="left"
                       text="Dipakai untuk membaca otomatis Sisa Dompet Pribadi, Uang Bisnis Sebelumnya, dan memperbarui saldo saat Tutup Buku."
@@ -746,7 +746,7 @@ export function BusinessReviewView() {
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-[10px] font-medium text-zinc-500">
+                      <label className="mb-1 block text-[10px] font-medium text-muted-foreground">
                         Dompet Usaha (Stuck Bulanan)
                       </label>
                       <Select
@@ -763,7 +763,7 @@ export function BusinessReviewView() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] font-medium text-zinc-500">
+                      <label className="mb-1 block text-[10px] font-medium text-muted-foreground">
                         Dompet Pribadi (Pengeluaran Harian)
                       </label>
                       <Select
@@ -784,16 +784,16 @@ export function BusinessReviewView() {
               )}
 
               {/* Section 1: Cash & Personal Separation */}
-              <section className="space-y-3.5 rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+              <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-zinc-900">
+                  <h3 className="text-sm font-semibold text-foreground">
                     1. Hitung Total Uang & Pisahkan Pribadi
                   </h3>
                   <span
                     className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                       calc.isComplete
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'border-amber-200 bg-amber-50 text-amber-700'
+                        ? 'border-income-border bg-income-soft text-income-foreground'
+                        : 'border-warning-border bg-warning-soft text-warning-foreground'
                     }`}
                   >
                     {calc.isComplete ? 'Siap rekap' : 'Isi Total Uang'}
@@ -852,15 +852,15 @@ export function BusinessReviewView() {
                 </div>
 
                 {calc.personalDeficit > 0 && (
-                  <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-[11px] text-blue-800">
+                  <div className="rounded-lg border border-primary-soft-border bg-primary-soft/70 px-3 py-2 text-[11px] text-primary-soft-foreground">
                     Dompet pribadi minus <strong>-{formatIDR(calc.personalDeficit)}</strong> — selisih otomatis dikembalikan ke Kas Usaha agar laba tetap akurat, dan saldo <strong>{personalWalletName}</strong> tetap lanjut continue.
                   </div>
                 )}
               </section>
 
               {/* Section 2: Receivables, Liabilities & Prior Capital */}
-              <section className="space-y-3.5 rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
-                <h3 className="text-sm font-semibold text-zinc-900">
+              <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
+                <h3 className="text-sm font-semibold text-foreground">
                   2. Piutang, Kewajiban & Acuan Bisnis
                 </h3>
 
@@ -923,23 +923,23 @@ export function BusinessReviewView() {
 
             {/* Right: Waterfall Summary & Tutup Buku */}
             <aside className="space-y-4">
-              <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-2xs">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-zinc-900">
+                  <h3 className="text-sm font-semibold text-foreground">
                     Ringkasan ({formatPeriodShortID(draft.periodKey)})
                   </h3>
                   <span
                     className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                       calc.readyToClose
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'border-amber-200 bg-amber-50 text-amber-700'
+                        ? 'border-income-border bg-income-soft text-income-foreground'
+                        : 'border-warning-border bg-warning-soft text-warning-foreground'
                     }`}
                   >
                     {calc.readyToClose ? 'SIAP TUTUP' : 'CEK INPUT'}
                   </span>
                 </div>
 
-                <div className="divide-y divide-zinc-100 text-xs">
+                <div className="divide-y divide-border-subtle text-xs">
                   {[
                     { label: 'Total Uang Semua Tempat', val: calc.totalCash },
                     {
@@ -962,23 +962,23 @@ export function BusinessReviewView() {
                       label: 'Uang Bisnis Baru (Bersih)',
                       val: calc.netBusinessPosition,
                       bold: true,
-                      accent: 'text-blue-600',
+                      accent: 'text-primary',
                     },
                     { label: 'Uang Bisnis Sebelumnya', val: calc.priorCapital },
                     {
                       label: 'Keuntungan Bulan Ini',
                       val: calc.profit,
                       bold: true,
-                      accent: calc.profit >= 0 ? 'text-emerald-600' : 'text-rose-600',
+                      accent: calc.profit >= 0 ? 'text-income' : 'text-expense',
                     },
                   ].map((row) => (
                     <div key={row.label} className="flex items-center justify-between gap-2 py-1.5">
-                      <span className={row.bold ? 'font-semibold text-zinc-900' : 'text-zinc-600'}>
+                      <span className={row.bold ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
                         {row.label}
                       </span>
                       <span
                         className={`tabular-nums ${row.bold ? 'font-bold' : 'font-medium'} ${
-                          row.accent ?? 'text-zinc-900'
+                          row.accent ?? 'text-foreground'
                         }`}
                       >
                         {formatIDR(row.val)}
@@ -995,9 +995,9 @@ export function BusinessReviewView() {
                       .map((ck) => (
                         <li
                           key={ck.id}
-                          className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-amber-800"
+                          className="flex items-start gap-1.5 rounded-md border border-warning-border bg-warning-soft/70 px-2.5 py-1.5 text-warning-foreground"
                         >
-                          <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-600" />
+                          <AlertTriangle size={12} className="mt-0.5 shrink-0 text-warning" />
                           <span>{ck.actionHint}</span>
                         </li>
                       ))}
@@ -1006,56 +1006,56 @@ export function BusinessReviewView() {
               </section>
 
               {/* Tutup Buku Card */}
-              <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-2xs">
                 <div className="flex items-center gap-1.5">
-                  <Lock size={14} className="text-blue-600" />
-                  <h3 className="text-sm font-semibold text-zinc-900">
+                  <Lock size={14} className="text-primary" />
+                  <h3 className="text-sm font-semibold text-foreground">
                     Tutup Buku → {formatPeriodShortID(nextPeriodKey)}
                   </h3>
                 </div>
 
                 <div className="space-y-2 text-[11px]">
-                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 p-2.5">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/60 p-2.5">
                     <input
                       type="checkbox"
                       checked={syncBusinessOnClose}
                       onChange={(e) => setSyncBusinessOnClose(e.target.checked)}
-                      className="mt-0.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                      className="mt-0.5 rounded border-input text-primary focus:ring-ring"
                     />
                     <div>
-                      <p className="font-semibold text-zinc-900">
+                      <p className="font-semibold text-foreground">
                         Perbarui dompet {businessWalletName}
                       </p>
-                      <p className="text-zinc-500 tabular-nums">
+                      <p className="text-muted-foreground tabular-nums">
                         Saldo jadi <strong>{formatIDR(calc.netBusinessPosition)}</strong> (Uang Bisnis Baru).
                       </p>
                     </div>
                   </label>
 
                   {calc.pendingSalary > 0 ? (
-                    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 p-2.5">
+                    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/60 p-2.5">
                       <input
                         type="checkbox"
                         checked={addPendingSalaryToPersonal}
                         onChange={(e) => setAddPendingSalaryToPersonal(e.target.checked)}
-                        className="mt-0.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                        className="mt-0.5 rounded border-input text-primary focus:ring-ring"
                       />
                       <div>
-                        <p className="font-semibold text-zinc-900">
+                        <p className="font-semibold text-foreground">
                           Tambahkan Gaji Tgl 26 ke {personalWalletName}
                         </p>
-                        <p className="text-zinc-500 tabular-nums">
+                        <p className="text-muted-foreground tabular-nums">
                           {formatIDR(autoValues.personalBalance)} + {formatIDR(calc.pendingSalary)} ={' '}
                           <strong>{formatIDR(autoValues.personalBalance + calc.pendingSalary)}</strong>
                         </p>
                       </div>
                     </label>
                   ) : (
-                    <div className="flex items-center gap-1.5 rounded-lg border border-zinc-100 bg-zinc-50/50 px-2.5 py-2 text-zinc-500">
-                      <CheckCircle2 size={12} className="shrink-0 text-emerald-600" />
+                    <div className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-muted/50 px-2.5 py-2 text-muted-foreground">
+                      <CheckCircle2 size={12} className="shrink-0 text-income" />
                       <span>
                         Saldo <strong>{personalWalletName}</strong> tetap continue di{' '}
-                        <strong className="tabular-nums text-zinc-700">
+                        <strong className="tabular-nums text-foreground">
                           {formatIDR(autoValues.personalBalance)}
                         </strong>
                         .
@@ -1064,12 +1064,12 @@ export function BusinessReviewView() {
                   )}
 
                   {hasLiabilityBalance && (
-                    <label className="flex cursor-pointer items-center gap-2 px-1 text-zinc-600">
+                    <label className="flex cursor-pointer items-center gap-2 px-1 text-muted-foreground">
                       <input
                         type="checkbox"
                         checked={zeroLiabilitiesOnClose}
                         onChange={(e) => setZeroLiabilitiesOnClose(e.target.checked)}
-                        className="rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                        className="rounded border-input text-primary focus:ring-ring"
                       />
                       Reset saldo liabilitas (CC/PayLater) ke Rp 0 karena sudah dibayar
                     </label>
@@ -1081,17 +1081,17 @@ export function BusinessReviewView() {
                     type="button"
                     disabled={!calc.isComplete}
                     onClick={() => setConfirmCloseOpen(true)}
-                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-blue-600 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700 disabled:opacity-40"
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary-hover disabled:opacity-40"
                   >
                     <Lock size={14} /> Tutup Buku {formatPeriodShortID(draft.periodKey)}{' '}
                     <ArrowRight size={13} /> {formatPeriodShortID(nextPeriodKey)}
                   </button>
                 ) : (
-                  <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs">
-                    <p className="font-semibold text-blue-900">
+                  <div className="space-y-2 rounded-lg border border-primary-soft-border bg-primary-soft/70 p-3 text-xs">
+                    <p className="font-semibold text-primary-soft-foreground">
                       Konfirmasi Tutup Buku {formatPeriodFullID(draft.periodKey)}?
                     </p>
-                    <p className="text-[11px] text-blue-800">
+                    <p className="text-[11px] text-primary-soft-foreground">
                       Arsip disimpan ke Supabase · Uang Bisnis Baru{' '}
                       <strong>{formatIDR(calc.netBusinessPosition)}</strong> · Laba{' '}
                       <strong>{formatIDR(calc.profit)}</strong>.
@@ -1100,14 +1100,14 @@ export function BusinessReviewView() {
                       <button
                         type="button"
                         onClick={() => void handleCloseBook()}
-                        className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-md bg-blue-600 text-xs font-semibold text-white hover:bg-blue-700"
+                        className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-md bg-primary text-xs font-semibold text-primary-foreground hover:bg-primary-hover"
                       >
                         <Check size={13} /> Ya, Tutup Buku
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmCloseOpen(false)}
-                        className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                        className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
                       >
                         Batal
                       </button>
@@ -1121,15 +1121,15 @@ export function BusinessReviewView() {
       ) : (
         /* Tren & Riwayat Tab */
         <div className="space-y-4">
-          <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+          <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
             <div className="mb-3 flex items-center gap-1.5">
-              <TrendingUp size={15} className="text-blue-600" />
-              <h3 className="text-sm font-semibold text-zinc-900">
+              <TrendingUp size={15} className="text-primary" />
+              <h3 className="text-sm font-semibold text-foreground">
                 Tren Keuangan Usaha (24 Bulan Terakhir)
               </h3>
             </div>
             {chartData.length === 0 ? (
-              <p className="py-10 text-center text-xs text-zinc-400">
+              <p className="py-10 text-center text-xs text-subtle-foreground">
                 Belum ada riwayat tutup buku. Setelah Tutup Buku pertama di tab{' '}
                 <strong>Input & Rekap</strong>, grafik tren otomatis muncul di sini.
               </p>
@@ -1137,28 +1137,35 @@ export function BusinessReviewView() {
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={chartData} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} />
                     <YAxis
                       tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
-                      tick={{ fontSize: 10 }}
+                      tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                       width={52}
                     />
                     <Tooltip
+                      contentStyle={{
+                        borderRadius: '8px',
+                        border: '1px solid var(--border)',
+                        backgroundColor: 'var(--popover)',
+                        color: 'var(--popover-foreground)',
+                        fontSize: '12px',
+                      }}
                       formatter={(value: number | string, name: string) => [
                         formatIDR(Number(value) || 0),
                         name,
                       ]}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="kasUsaha" name="Kas Usaha" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="piutang" name="Piutang" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="kewajiban" name="Kewajiban" fill="#e11d48" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="kasUsaha" name="Kas Usaha" fill="var(--primary)" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="piutang" name="Piutang" fill="var(--income)" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="kewajiban" name="Kewajiban" fill="var(--expense)" radius={[4, 4, 0, 0]} />
                     <Line
                       type="monotone"
                       dataKey="posisiBersih"
                       name="Uang Bisnis Baru"
-                      stroke="#0f172a"
+                      stroke="var(--foreground)"
                       strokeWidth={2}
                       dot={{ r: 3 }}
                     />
@@ -1166,7 +1173,7 @@ export function BusinessReviewView() {
                       type="monotone"
                       dataKey="laba"
                       name="Keuntungan"
-                      stroke="#f59e0b"
+                      stroke="var(--warning)"
                       strokeWidth={2}
                       dot={{ r: 3 }}
                     />
@@ -1176,19 +1183,19 @@ export function BusinessReviewView() {
             )}
           </section>
 
-          <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
-            <h3 className="mb-3 text-sm font-semibold text-zinc-900">
+          <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
+            <h3 className="mb-3 text-sm font-semibold text-foreground">
               Riwayat Tutup Buku ({closings.length})
             </h3>
             {closings.length === 0 ? (
-              <p className="py-6 text-center text-xs text-zinc-400">
+              <p className="py-6 text-center text-xs text-subtle-foreground">
                 Belum ada arsip tutup buku tersimpan.
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[680px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-zinc-200 text-[11px] text-zinc-500">
+                    <tr className="border-b border-border text-[11px] text-muted-foreground">
                       <th className="py-2 pr-3 font-medium">Periode</th>
                       <th className="px-2 py-2 text-right font-medium">Kas Usaha</th>
                       <th className="px-2 py-2 text-right font-medium">Piutang</th>
@@ -1198,27 +1205,27 @@ export function BusinessReviewView() {
                       <th className="py-2 pl-3 text-right font-medium">Aksi</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100">
+                  <tbody className="divide-y divide-border-subtle">
                     {closings.map((r) => (
-                      <tr key={r.id} className="hover:bg-zinc-50/60">
-                        <td className="py-2.5 pr-3 font-semibold text-zinc-900">
+                      <tr key={r.id} className="hover:bg-muted/60">
+                        <td className="py-2.5 pr-3 font-semibold text-foreground">
                           {formatPeriodFullID(r.periodKey)}
                         </td>
-                        <td className="px-2 py-2.5 text-right tabular-nums text-zinc-700">
+                        <td className="px-2 py-2.5 text-right tabular-nums text-foreground">
                           {formatIDR(r.pureBusinessCash)}
                         </td>
-                        <td className="px-2 py-2.5 text-right tabular-nums text-zinc-700">
+                        <td className="px-2 py-2.5 text-right tabular-nums text-foreground">
                           {formatIDR(r.receivables)}
                         </td>
-                        <td className="px-2 py-2.5 text-right tabular-nums text-rose-600">
+                        <td className="px-2 py-2.5 text-right tabular-nums text-expense">
                           {formatIDR(r.totalLiabilities)}
                         </td>
-                        <td className="px-2 py-2.5 text-right font-semibold tabular-nums text-blue-600">
+                        <td className="px-2 py-2.5 text-right font-semibold tabular-nums text-primary">
                           {formatIDR(r.netBusinessPosition)}
                         </td>
                         <td
                           className={`px-2 py-2.5 text-right font-semibold tabular-nums ${
-                            r.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                            r.profit >= 0 ? 'text-income' : 'text-expense'
                           }`}
                         >
                           {formatIDR(r.profit)}
@@ -1228,7 +1235,7 @@ export function BusinessReviewView() {
                             <button
                               type="button"
                               onClick={() => handleLoadClosingToDraft(r)}
-                              className="h-7 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                              className="h-7 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-muted"
                             >
                               Edit
                             </button>
@@ -1236,7 +1243,7 @@ export function BusinessReviewView() {
                               type="button"
                               onClick={() => void handleDeleteClosing(r)}
                               aria-label="Hapus arsip"
-                              className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                             >
                               <Trash2 size={13} />
                             </button>

@@ -114,34 +114,34 @@ export function AuthGate() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-zinc-50 px-4 py-8 text-zinc-950">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-8 text-foreground">
       {/* Top-right Dark/Light Toggle */}
       <button
         type="button"
         onClick={toggleTheme}
-        className="fixed right-4 top-4 flex h-9 w-9 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950"
+        className="fixed right-4 top-4 flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-2xs transition hover:bg-muted hover:text-foreground"
         aria-label={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
         title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
       >
         {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
       </button>
 
-      <div className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-xs space-y-5">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-xs space-y-5">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <Wallet size={20} strokeWidth={2} />
           </div>
-          <h1 className="mt-3 text-base font-semibold tracking-tight text-zinc-950">
+          <h1 className="mt-3 text-base font-semibold tracking-tight text-foreground">
             Masuk ke DompetKu
           </h1>
-          <span className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
-            <ShieldCheck size={12} className="text-blue-600" /> Akses Pribadi · Sinkron Otomatis
+          <span className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <ShieldCheck size={12} className="text-primary" /> Akses Pribadi · Sinkron Otomatis
           </span>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           <div>
-            <label htmlFor="auth-email" className="mb-1.5 block text-xs font-medium text-zinc-700">
+            <label htmlFor="auth-email" className="mb-1.5 block text-xs font-medium text-card-foreground">
               Email
             </label>
             <input
@@ -158,12 +158,12 @@ export function AuthGate() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@email.com"
-              className="h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 shadow-2xs outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 disabled:opacity-60"
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground shadow-2xs outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/15 disabled:opacity-60"
             />
           </div>
 
           <div>
-            <label htmlFor="auth-password" className="mb-1.5 block text-xs font-medium text-zinc-700">
+            <label htmlFor="auth-password" className="mb-1.5 block text-xs font-medium text-card-foreground">
               Password
             </label>
             <div className="relative">
@@ -177,14 +177,14 @@ export function AuthGate() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="h-10 w-full rounded-md border border-zinc-200 bg-white pl-3 pr-10 text-sm text-zinc-900 shadow-2xs outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 disabled:opacity-60"
+                className="h-10 w-full rounded-md border border-input bg-card pl-3 pr-10 text-sm text-foreground shadow-2xs outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/15 disabled:opacity-60"
               />
               <button
                 type="button"
                 tabIndex={-1}
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-zinc-400 hover:text-zinc-700"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-subtle-foreground hover:text-card-foreground"
               >
                 {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
@@ -194,14 +194,14 @@ export function AuthGate() {
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+              className="rounded-md border border-expense-border bg-expense-soft px-3 py-2 text-xs font-medium text-expense"
             >
               {errorMsg}
             </div>
           )}
 
           {lockSeconds > 0 && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 tabular-nums">
+            <div className="rounded-md border border-warning-border bg-warning-soft px-3 py-2 text-xs font-medium text-warning tabular-nums">
               Terlalu banyak percobaan gagal. Coba lagi dalam {lockSeconds} detik.
             </div>
           )}
@@ -209,7 +209,7 @@ export function AuthGate() {
           <button
             type="submit"
             disabled={busy || lockSeconds > 0}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-blue-600 text-xs font-semibold text-white shadow-2xs transition hover:bg-blue-700 disabled:opacity-50"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary-hover disabled:opacity-50"
           >
             {busy ? (
               <>
@@ -223,7 +223,7 @@ export function AuthGate() {
           </button>
         </form>
 
-        <p className="border-t border-zinc-100 pt-3 text-center text-[11px] text-zinc-400">
+        <p className="border-t border-border-subtle pt-3 text-center text-[11px] text-subtle-foreground">
           Sesi login tersimpan otomatis di perangkat ini & diproteksi RLS Supabase.
         </p>
       </div>

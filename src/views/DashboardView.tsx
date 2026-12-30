@@ -82,41 +82,41 @@ export function DashboardView() {
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* Minimalist shadcn Net Worth Card */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-3.5 shadow-2xs sm:p-5">
         <div className="flex items-start justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <p className="text-xs font-medium text-zinc-500">Net Worth</p>
+              <p className="text-xs font-medium text-muted-foreground">Net Worth</p>
               <InfoTooltip
                 align="left"
                 text="Kekayaan bersih dihitung otomatis dari Total Aset dikurangi Total Liabilitas (utang & cicilan)."
               />
-              <span className="rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+              <span className="rounded-md border border-primary-soft-border bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-primary-soft-foreground">
                 Utang {nw.debtToAssetRatio}%
               </span>
             </div>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-1.5 sm:text-4xl">
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:mt-1.5 sm:text-4xl">
               {formatIDR(nw.netWorth)}
             </h2>
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-zinc-100 pt-3 sm:mt-4 sm:grid-cols-3 sm:pt-4">
+        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border-subtle pt-3 sm:mt-4 sm:grid-cols-3 sm:pt-4">
           <div>
-            <p className="text-[11px] font-medium text-zinc-500">Total Aset</p>
-            <p className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 sm:text-base">
+            <p className="text-[11px] font-medium text-muted-foreground">Total Aset</p>
+            <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground sm:text-base">
               {formatIDR(nw.totalAssets)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-medium text-zinc-500">Total Liabilitas</p>
-            <p className="mt-0.5 text-sm font-semibold tabular-nums text-rose-600 sm:text-base">
+            <p className="text-[11px] font-medium text-muted-foreground">Total Liabilitas</p>
+            <p className="mt-0.5 text-sm font-semibold tabular-nums text-expense sm:text-base">
               -{formatIDR(nw.totalLiabilities)}
             </p>
           </div>
           <div className="hidden sm:block">
-            <p className="text-[11px] font-medium text-zinc-500">Kesehatan Utang</p>
-            <p className="mt-0.5 text-base font-semibold text-blue-600">
+            <p className="text-[11px] font-medium text-muted-foreground">Kesehatan Utang</p>
+            <p className="mt-0.5 text-base font-semibold text-primary">
               {nw.debtToAssetRatio <= 30 ? 'Sehat' : nw.debtToAssetRatio <= 50 ? 'Waspada' : 'Perlu Perhatian'}
             </p>
           </div>
@@ -131,15 +131,15 @@ export function DashboardView() {
             onClick={() => setActiveTab('budgets')}
             className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition ${
               warningBudgets.some((b) => b.status === 'exceeded')
-                ? 'border-rose-200 bg-rose-50/70 text-rose-900'
-                : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                ? 'border-expense-border bg-expense-soft text-expense'
+                : 'border-warning-border bg-warning-soft text-warning'
             }`}
           >
             <div className="flex min-w-0 items-center gap-2">
               {warningBudgets.some((b) => b.status === 'exceeded') ? (
-                <ShieldAlert size={15} className="shrink-0 text-rose-600" />
+                <ShieldAlert size={15} className="shrink-0 text-expense" />
               ) : (
-                <AlertTriangle size={15} className="shrink-0 text-amber-600" />
+                <AlertTriangle size={15} className="shrink-0 text-warning" />
               )}
               <p className="truncate text-xs font-semibold">
                 {warningBudgets.length} budget perlu perhatian
@@ -160,15 +160,15 @@ export function DashboardView() {
                 onKeyDown={(e) => e.key === 'Enter' && setActiveTab('budgets')}
                 className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 transition hover:bg-opacity-90 sm:px-3.5 sm:py-2.5 ${
                   b.status === 'exceeded'
-                    ? 'border-rose-200 bg-rose-50/70 text-rose-900'
-                    : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                    ? 'border-expense-border bg-expense-soft text-expense'
+                    : 'border-warning-border bg-warning-soft text-warning'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   {b.status === 'exceeded' ? (
-                    <ShieldAlert size={16} className="shrink-0 text-rose-600" />
+                    <ShieldAlert size={16} className="shrink-0 text-expense" />
                   ) : (
-                    <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+                    <AlertTriangle size={16} className="shrink-0 text-warning" />
                   )}
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold">
@@ -184,8 +184,8 @@ export function DashboardView() {
                 <span
                   className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                     b.status === 'exceeded'
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-amber-600 text-white'
+                      ? 'bg-expense-strong text-expense-foreground'
+                      : 'bg-warning text-warning-foreground'
                   }`}
                 >
                   {b.percent}%
@@ -198,77 +198,77 @@ export function DashboardView() {
 
       {/* Monthly Cashflow KPIs */}
       <section className="grid grid-cols-3 gap-2 sm:gap-2.5">
-        <div className="rounded-xl border border-zinc-200 bg-white p-2.5 shadow-2xs sm:p-3.5">
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 sm:text-xs">
+        <div className="rounded-xl border border-border bg-card p-2.5 shadow-2xs sm:p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground sm:text-xs">
             <span className="truncate font-medium">Masuk</span>
-            <ArrowUpRight size={13} className="shrink-0 text-emerald-600" />
+            <ArrowUpRight size={13} className="shrink-0 text-income" />
           </div>
           <p
             title={formatIDR(summary.income)}
-            className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-base lg:text-lg"
+            className="mt-1 text-[13px] font-semibold tracking-tight text-foreground tabular-nums sm:mt-2 sm:text-base lg:text-lg"
           >
             <span className="sm:hidden">{formatCompactIDR(summary.income)}</span>
             <span className="hidden sm:inline">{formatIDR(summary.income)}</span>
           </p>
-          <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">
+          <p className="mt-0.5 hidden truncate text-[11px] text-subtle-foreground sm:block">
             {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
           </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-2.5 shadow-2xs sm:p-3.5">
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 sm:text-xs">
+        <div className="rounded-xl border border-border bg-card p-2.5 shadow-2xs sm:p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground sm:text-xs">
             <span className="truncate font-medium">Keluar</span>
-            <ArrowDownRight size={13} className="shrink-0 text-rose-600" />
+            <ArrowDownRight size={13} className="shrink-0 text-expense" />
           </div>
           <p
             title={formatIDR(summary.expense)}
-            className="mt-1 text-[13px] font-semibold tracking-tight text-zinc-950 tabular-nums sm:mt-2 sm:text-base lg:text-lg"
+            className="mt-1 text-[13px] font-semibold tracking-tight text-foreground tabular-nums sm:mt-2 sm:text-base lg:text-lg"
           >
             <span className="sm:hidden">{formatCompactIDR(summary.expense)}</span>
             <span className="hidden sm:inline">{formatIDR(summary.expense)}</span>
           </p>
-          <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">{summary.transactionCount} catatan</p>
+          <p className="mt-0.5 hidden truncate text-[11px] text-subtle-foreground sm:block">{summary.transactionCount} catatan</p>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-2.5 shadow-2xs sm:p-3.5">
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 sm:text-xs">
+        <div className="rounded-xl border border-border bg-card p-2.5 shadow-2xs sm:p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground sm:text-xs">
             <span className="truncate font-medium">Arus Kas</span>
-            <TrendingUp size={13} className="shrink-0 text-blue-600" />
+            <TrendingUp size={13} className="shrink-0 text-primary" />
           </div>
           <p
             title={formatIDR(summary.netCashflow)}
             className={`mt-1 text-[13px] font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-base lg:text-lg ${
-              summary.netCashflow >= 0 ? 'text-blue-600' : 'text-rose-600'
+              summary.netCashflow >= 0 ? 'text-primary' : 'text-expense'
             }`}
           >
             <span className="sm:hidden">{formatCompactIDR(summary.netCashflow)}</span>
             <span className="hidden sm:inline">{formatIDR(summary.netCashflow)}</span>
           </p>
-          <p className="mt-0.5 hidden truncate text-[11px] text-zinc-400 sm:block">Tabungan {summary.savingsRate}%</p>
+          <p className="mt-0.5 hidden truncate text-[11px] text-subtle-foreground sm:block">Tabungan {summary.savingsRate}%</p>
         </div>
       </section>
 
       {/* Weekly Spending Monitor (matches iOS Widget) */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-4">
+      <section className="rounded-xl border border-border bg-card p-3.5 shadow-2xs sm:p-4">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
-              <p className="text-xs font-medium text-zinc-500">Pengeluaran Minggu Ini</p>
+              <p className="text-xs font-medium text-muted-foreground">Pengeluaran Minggu Ini</p>
               <InfoTooltip
                 align="left"
                 text={`Total pengeluaran Senin–Minggu (${weekly.weekStart} s/d ${weekly.weekEnd}). Data ini juga dipakai oleh iOS Home Screen Widget.`}
               />
             </div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-2 sm:mt-1">
-              <p className="text-lg font-semibold tracking-tight text-zinc-950 tabular-nums sm:text-xl">
+              <p className="text-lg font-semibold tracking-tight text-foreground tabular-nums sm:text-xl">
                 {formatIDR(weekly.thisWeekTotal)}
               </p>
               {weekly.deltaPercent !== null && (
                 <span
                   className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${
                     weekly.deltaPercent > 0
-                      ? 'border-rose-200 bg-rose-50 text-rose-700'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      ? 'border-expense-border bg-expense-soft text-expense'
+                      : 'border-income-border bg-income-soft text-income'
                   }`}
                 >
                   {weekly.deltaPercent > 0 ? '+' : ''}
@@ -302,29 +302,29 @@ export function DashboardView() {
                   {barLabel && (
                     <span
                       className={`text-[9px] leading-none tabular-nums ${
-                        d.isToday ? 'font-semibold text-blue-600' : 'text-zinc-500'
+                        d.isToday ? 'font-semibold text-primary' : 'text-muted-foreground'
                       }`}
                     >
                       {barLabel}
                     </span>
                   )}
                   {d.amount > 0 && (
-                    <span className="text-[8px] leading-none text-zinc-400 tabular-nums">
+                    <span className="text-[8px] leading-none text-subtle-foreground tabular-nums">
                       {dayPct}%
                     </span>
                   )}
                   <div
                     className={`w-full max-w-[20px] rounded-sm transition-all ${
                       d.isToday
-                        ? 'bg-blue-600'
+                        ? 'bg-primary'
                         : d.amount > 0
-                          ? 'bg-blue-200'
-                          : 'bg-zinc-100'
+                          ? 'bg-primary/30'
+                          : 'bg-muted'
                     }`}
                     style={{ height: `${Math.round(pct * 0.72)}%` }}
                   />
                 </div>
-                <span className={`text-[10px] font-medium ${d.isToday ? 'text-blue-600 font-semibold' : 'text-zinc-400'}`}>
+                <span className={`text-[10px] font-medium ${d.isToday ? 'text-primary font-semibold' : 'text-subtle-foreground'}`}>
                   {d.dayLabel}
                 </span>
               </div>
@@ -334,10 +334,10 @@ export function DashboardView() {
       </section>
 
       {/* Switchable Summary Card: Kategori | Budget | Pengingat */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs sm:p-4">
+      <section className="rounded-xl border border-border bg-card p-3.5 shadow-2xs sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+            <h3 className="text-sm font-semibold tracking-tight text-foreground">
               {panelTab === 'category'
                 ? 'Pengeluaran per Kategori'
                 : panelTab === 'budget'
@@ -357,7 +357,7 @@ export function DashboardView() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-[11px] font-medium">
+            <div className="inline-flex rounded-md bg-muted p-0.5 text-[11px] font-medium">
               {[
                 { id: 'category' as const, label: 'Kategori', count: 0, danger: false },
                 {
@@ -379,15 +379,15 @@ export function DashboardView() {
                   onClick={() => setPanelTab(t.id)}
                   className={`inline-flex items-center gap-1 rounded-sm px-2 py-1 transition ${
                     panelTab === t.id
-                      ? 'bg-white text-zinc-950 shadow-2xs'
-                      : 'text-zinc-500 hover:text-zinc-900'
+                      ? 'bg-card text-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <span>{t.label}</span>
                   {t.count > 0 && (
                     <span
-                      className={`inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-semibold text-white tabular-nums ${
-                        t.danger ? 'bg-rose-600' : 'bg-blue-600'
+                      className={`inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-semibold text-primary-foreground tabular-nums ${
+                        t.danger ? 'bg-expense-strong text-expense-foreground' : 'bg-primary'
                       }`}
                     >
                       {t.count}
@@ -407,7 +407,7 @@ export function DashboardView() {
                       : 'reminders'
                 )
               }
-              className="hidden text-xs font-medium text-blue-600 hover:underline sm:inline"
+              className="hidden text-xs font-medium text-primary hover:underline sm:inline"
             >
               {panelTab === 'category' ? 'Analitik' : 'Kelola'}
             </button>
@@ -416,7 +416,7 @@ export function DashboardView() {
 
         {panelTab === 'category' ? (
           categoryBreakdown.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-400">
+            <div className="py-8 text-center text-xs text-subtle-foreground">
               Belum ada pengeluaran tercatat di periode ini.
             </div>
           ) : (
@@ -434,18 +434,18 @@ export function DashboardView() {
                         className="h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{ backgroundColor: slice.color }}
                       />
-                      <span className="truncate font-medium text-zinc-800 group-hover:text-blue-600">
+                      <span className="truncate font-medium text-foreground group-hover:text-primary">
                         {slice.name}
                       </span>
-                      <span className="shrink-0 text-[10px] font-medium text-zinc-400 tabular-nums">
+                      <span className="shrink-0 text-[10px] font-medium text-subtle-foreground tabular-nums">
                         {slice.percent}%
                       </span>
                     </div>
-                    <span className="shrink-0 font-semibold text-zinc-950 tabular-nums">
+                    <span className="shrink-0 font-semibold text-foreground tabular-nums">
                       {formatIDR(slice.amount)}
                     </span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                     <div
                       className="h-full rounded-full transition-all"
                       style={{
@@ -460,7 +460,7 @@ export function DashboardView() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('analytics')}
-                  className="pt-0.5 text-[11px] font-medium text-blue-600 hover:underline"
+                  className="pt-0.5 text-[11px] font-medium text-primary hover:underline"
                 >
                   +{categoryBreakdown.length - 5} kategori lainnya di Analitik →
                 </button>
@@ -470,11 +470,11 @@ export function DashboardView() {
         ) : panelTab === 'budget' ? (
           budgetStatuses.length === 0 ? (
             <div className="space-y-2 py-7 text-center">
-              <p className="text-xs text-zinc-400">Belum ada budget diatur untuk periode ini.</p>
+              <p className="text-xs text-subtle-foreground">Belum ada budget diatur untuk periode ini.</p>
               <button
                 type="button"
                 onClick={() => setActiveTab('budgets')}
-                className="inline-flex h-7 items-center rounded-md border border-blue-200 bg-blue-50 px-3 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+                className="inline-flex h-7 items-center rounded-md border border-primary-soft-border bg-primary-soft px-3 text-[11px] font-medium text-primary-soft-foreground hover:bg-primary-soft/80"
               >
                 Atur Budget
               </button>
@@ -484,16 +484,16 @@ export function DashboardView() {
               {budgetStatuses.slice(0, 5).map((b) => {
                 const barCls =
                   b.status === 'exceeded'
-                    ? 'bg-rose-600'
+                    ? 'bg-expense-strong'
                     : b.status === 'warning'
-                      ? 'bg-amber-500'
-                      : 'bg-blue-600';
+                      ? 'bg-warning'
+                      : 'bg-primary';
                 const pctCls =
                   b.status === 'exceeded'
-                    ? 'text-rose-600'
+                    ? 'text-expense'
                     : b.status === 'warning'
-                      ? 'text-amber-600'
-                      : 'text-zinc-500';
+                      ? 'text-warning'
+                      : 'text-muted-foreground';
                 return (
                   <button
                     key={b.budget.id}
@@ -503,7 +503,7 @@ export function DashboardView() {
                   >
                     <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate font-medium text-zinc-800 group-hover:text-blue-600">
+                        <span className="truncate font-medium text-foreground group-hover:text-primary">
                           {b.categoryName}
                           {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
                         </span>
@@ -511,13 +511,13 @@ export function DashboardView() {
                           {b.percent}%
                         </span>
                       </div>
-                      <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
-                        <strong className="font-semibold text-zinc-900">{formatCompactIDR(b.spent)}</strong>
+                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                        <strong className="font-semibold text-foreground">{formatCompactIDR(b.spent)}</strong>
                         {' / '}
                         {formatCompactIDR(b.budget.limit)}
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                       <div
                         className={`h-full rounded-full transition-all ${barCls}`}
                         style={{ width: `${Math.min(100, Math.max(4, b.percent))}%` }}
@@ -530,7 +530,7 @@ export function DashboardView() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('budgets')}
-                  className="pt-0.5 text-[11px] font-medium text-blue-600 hover:underline"
+                  className="pt-0.5 text-[11px] font-medium text-primary hover:underline"
                 >
                   +{budgetStatuses.length - 5} budget lainnya →
                 </button>
@@ -538,15 +538,15 @@ export function DashboardView() {
             </div>
           )
         ) : dueReminders.length > 0 ? (
-          <div className="divide-y divide-zinc-100">
+          <div className="divide-y divide-border-subtle">
             {dueReminders.slice(0, 4).map(({ reminder, status, daysUntilDue }) => (
               <div
                 key={reminder.id}
                 className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-zinc-900">{reminder.title}</p>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="truncate font-medium text-foreground">{reminder.title}</p>
+                  <p className="text-[11px] text-muted-foreground">
                     {reminder.type === 'daily_log'
                       ? `Harian · ${reminder.time}`
                       : status === 'overdue'
@@ -561,7 +561,7 @@ export function DashboardView() {
                   <button
                     type="button"
                     onClick={() => setMobileSheetOpen(true)}
-                    className="h-7 shrink-0 rounded-md bg-blue-600 px-2.5 text-[11px] font-medium text-white hover:bg-blue-700"
+                    className="h-7 shrink-0 rounded-md bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary-hover"
                   >
                     Catat
                   </button>
@@ -569,7 +569,7 @@ export function DashboardView() {
                   <button
                     type="button"
                     onClick={() => markReminderDoneThisMonth(reminder.id)}
-                    className="h-7 shrink-0 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                    className="h-7 shrink-0 rounded-md border border-border bg-card px-2.5 text-[11px] font-medium text-card-foreground hover:bg-muted"
                   >
                     Selesai
                   </button>
@@ -578,20 +578,20 @@ export function DashboardView() {
             ))}
           </div>
         ) : enabledReminders.length > 0 ? (
-          <div className="divide-y divide-zinc-100">
+          <div className="divide-y divide-border-subtle">
             {enabledReminders.slice(0, 4).map((reminder) => (
               <div
                 key={reminder.id}
                 className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-zinc-900">{reminder.title}</p>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="truncate font-medium text-foreground">{reminder.title}</p>
+                  <p className="text-[11px] text-muted-foreground">
                     {reminder.dayOfMonth ? `Setiap tgl ${reminder.dayOfMonth}` : `Harian · ${reminder.time}`}
                     {reminder.amount ? ` · ${formatIDR(reminder.amount)}` : ''}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium text-zinc-500">
+                <span className="shrink-0 rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                   Terjadwal
                 </span>
               </div>
@@ -599,11 +599,11 @@ export function DashboardView() {
           </div>
         ) : (
           <div className="space-y-2 py-7 text-center">
-            <p className="text-xs text-zinc-400">Belum ada pengingat aktif.</p>
+            <p className="text-xs text-subtle-foreground">Belum ada pengingat aktif.</p>
             <button
               type="button"
               onClick={() => setActiveTab('reminders')}
-              className="inline-flex h-7 items-center rounded-md border border-blue-200 bg-blue-50 px-3 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+              className="inline-flex h-7 items-center rounded-md border border-primary-soft-border bg-primary-soft px-3 text-[11px] font-medium text-primary-soft-foreground hover:bg-primary-soft/80"
             >
               Atur Pengingat
             </button>
@@ -612,10 +612,10 @@ export function DashboardView() {
       </section>
 
       {/* Recent Transactions */}
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-2xs">
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <h3 className="text-sm font-semibold tracking-tight text-zinc-900">Transaksi Terbaru</h3>
+            <h3 className="text-sm font-semibold tracking-tight text-foreground">Transaksi Terbaru</h3>
             {isMobileLayout && (
               <InfoTooltip align="left" text="Geser kiri atau tekan lama transaksi untuk menghapus." />
             )}
@@ -623,18 +623,18 @@ export function DashboardView() {
           <button
             type="button"
             onClick={() => setActiveTab('transactions')}
-            className="text-xs font-medium text-blue-600 hover:underline"
+            className="text-xs font-medium text-primary hover:underline"
           >
             Semua ({transactions.length})
           </button>
         </div>
 
         {recentTxs.length === 0 ? (
-          <div className="py-8 text-center text-xs text-zinc-400">
+          <div className="py-8 text-center text-xs text-subtle-foreground">
             Belum ada transaksi.
           </div>
         ) : (
-          <div className="divide-y divide-zinc-100">
+          <div className="divide-y divide-border-subtle">
             {recentTxs.map((tx) => {
               const cat = tx.categoryId ? catMap.get(tx.categoryId) : undefined;
               const sub = cat?.subCategories.find((s) => s.id === tx.subCategoryId);
@@ -651,7 +651,7 @@ export function DashboardView() {
                   onTap={() => setSelectedTransactionId(tx.id)}
                   roundedClass="rounded-none"
                 >
-                  <div className="flex w-full cursor-pointer items-center justify-between gap-3 py-2.5 text-left transition hover:bg-zinc-50/70">
+                  <div className="flex w-full cursor-pointer items-center justify-between gap-3 py-2.5 text-left transition hover:bg-muted/70">
                     <div className="flex items-center gap-3 min-w-0">
                       <IconBadge
                         name={cat?.icon ?? (tx.type === 'debt_payment' ? 'CreditCard' : 'Wallet')}
@@ -660,11 +660,11 @@ export function DashboardView() {
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <p className="truncate text-sm font-medium text-zinc-900">{label}</p>
-                          {tx.source === 'telegram' && <Bot size={12} className="shrink-0 text-blue-600" />}
-                          {tx.source === 'receipt' && <Camera size={12} className="shrink-0 text-blue-600" />}
+                          <p className="truncate text-sm font-medium text-foreground">{label}</p>
+                          {tx.source === 'telegram' && <Bot size={12} className="shrink-0 text-primary" />}
+                          {tx.source === 'receipt' && <Camera size={12} className="shrink-0 text-primary" />}
                         </div>
-                        <p className="truncate text-xs text-zinc-500">
+                        <p className="truncate text-xs text-muted-foreground">
                           {cat ? `${cat.name}${sub ? ` / ${sub.name}` : ''}` : tx.type === 'debt_payment' ? 'Bayar Utang' : 'Transfer'}{' '}
                           · {wallet?.name}
                           {toWallet ? ` → ${toWallet.name}` : ''}
@@ -675,16 +675,16 @@ export function DashboardView() {
                       <p
                         className={`text-sm font-semibold tabular-nums ${
                           tx.type === 'income'
-                            ? 'text-emerald-600'
+                            ? 'text-income'
                             : tx.type === 'expense'
-                              ? 'text-zinc-950'
-                              : 'text-blue-600'
+                              ? 'text-foreground'
+                              : 'text-primary'
                         }`}
                       >
                         {tx.type === 'expense' ? '-' : tx.type === 'income' ? '+' : ''}
                         {formatIDR(tx.amount)}
                       </p>
-                      <p className="text-[11px] text-zinc-400">{formatDateID(tx.date)}</p>
+                      <p className="text-[11px] text-subtle-foreground">{formatDateID(tx.date)}</p>
                     </div>
                   </div>
                 </SwipeableRow>
@@ -710,12 +710,12 @@ export function DashboardView() {
               key={item.tab}
               type="button"
               onClick={() => setActiveTab(item.tab)}
-              className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white p-3 text-left shadow-2xs transition hover:border-blue-300"
+              className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left shadow-2xs transition hover:border-primary/50"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-blue-600">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-primary">
                 <Icon size={15} />
               </span>
-              <p className="truncate text-xs font-semibold text-zinc-900">{item.label}</p>
+              <p className="truncate text-xs font-semibold text-foreground">{item.label}</p>
             </button>
           );
         })}

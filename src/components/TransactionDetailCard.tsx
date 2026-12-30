@@ -15,10 +15,10 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
 
   const amountColor =
     tx.type === 'income'
-      ? 'text-emerald-600'
+      ? 'text-income'
       : tx.type === 'expense'
-        ? 'text-rose-600'
-        : 'text-blue-600';
+        ? 'text-expense'
+        : 'text-primary';
 
   const typeLabel =
     tx.type === 'expense'
@@ -30,7 +30,7 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
           : 'Transfer';
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+    <div className="rounded-xl border border-border bg-card p-4 shadow-2xs">
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <IconBadge
@@ -39,10 +39,10 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
             size="lg"
           />
           <div className="min-w-0">
-            <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+            <span className="inline-flex items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
               {typeLabel}
             </span>
-            <h3 className="mt-1 truncate text-sm font-semibold text-zinc-950">
+            <h3 className="mt-1 truncate text-sm font-semibold text-foreground">
               {tx.merchant || tx.note || cat?.name}
             </h3>
           </div>
@@ -50,7 +50,7 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
         <button
           type="button"
           onClick={onClose}
-          className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+          className="rounded-md p-1 text-subtle-foreground transition hover:bg-muted hover:text-card-foreground"
           aria-label="Tutup detail"
         >
           <X size={15} />
@@ -62,12 +62,12 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
         {formatIDR(tx.amount)}
       </div>
 
-      <dl className="mt-4 space-y-2.5 border-t border-zinc-100 pt-3 text-xs">
+      <dl className="mt-4 space-y-2.5 border-t border-border-subtle pt-3 text-xs">
         <div className="flex items-center justify-between">
-          <dt className="inline-flex items-center gap-1.5 text-zinc-500">
+          <dt className="inline-flex items-center gap-1.5 text-muted-foreground">
             <Wallet size={13} /> Dompet
           </dt>
-          <dd className="font-medium text-zinc-900">
+          <dd className="font-medium text-foreground">
             {wallet?.name ?? '-'}
             {toWallet ? ` → ${toWallet.name}` : ''}
           </dd>
@@ -75,8 +75,8 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
 
         {cat && (
           <div className="flex items-center justify-between">
-            <dt className="text-zinc-500">Kategori</dt>
-            <dd className="font-medium text-zinc-900">
+            <dt className="text-muted-foreground">Kategori</dt>
+            <dd className="font-medium text-foreground">
               {cat.name}
               {sub ? ` / ${sub.name}` : ''}
             </dd>
@@ -84,17 +84,17 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
         )}
 
         <div className="flex items-center justify-between">
-          <dt className="inline-flex items-center gap-1.5 text-zinc-500">
+          <dt className="inline-flex items-center gap-1.5 text-muted-foreground">
             <Calendar size={13} /> Waktu
           </dt>
-          <dd className="text-zinc-700">
+          <dd className="text-card-foreground">
             {formatDateID(tx.date)} · <Clock size={11} className="inline" /> {tx.time}
           </dd>
         </div>
 
         <div className="flex items-center justify-between">
-          <dt className="text-zinc-500">Sumber</dt>
-          <dd className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+          <dt className="text-muted-foreground">Sumber</dt>
+          <dd className="inline-flex items-center gap-1 rounded-md border border-info-border bg-info-soft/70 px-2 py-0.5 text-[11px] font-medium text-info">
             {tx.source === 'telegram' ? (
               <>
                 <Bot size={11} /> Telegram
@@ -110,8 +110,8 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
         </div>
 
         {tx.note && (
-          <div className="rounded-lg border border-zinc-100 bg-zinc-50 p-2.5 text-zinc-700">
-            <span className="mb-0.5 block text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+          <div className="rounded-lg border border-border-subtle bg-muted p-2.5 text-card-foreground">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase tracking-wider text-subtle-foreground">
               Catatan
             </span>
             {tx.note}
@@ -120,13 +120,13 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
       </dl>
 
       {tx.items && tx.items.length > 0 && (
-        <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-zinc-700">
+        <div className="mt-3 rounded-lg border border-border bg-muted/60 p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-card-foreground">
             <Receipt size={13} /> Rincian Item Struk
           </p>
           <ul className="space-y-1.5 text-xs">
             {tx.items.map((item, idx) => (
-              <li key={idx} className="flex justify-between gap-2 text-zinc-700">
+              <li key={idx} className="flex justify-between gap-2 text-card-foreground">
                 <span>
                   {item.qty}× {item.name}
                 </span>
@@ -137,14 +137,14 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
         </div>
       )}
 
-      <div className="mt-4 flex justify-end border-t border-zinc-100 pt-3">
+      <div className="mt-4 flex justify-end border-t border-border-subtle pt-3">
         <button
           type="button"
           onClick={() => {
             deleteTransaction(tx.id);
             onClose();
           }}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 transition hover:bg-rose-50"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-expense-border bg-card px-3 text-xs font-medium text-expense transition hover:bg-expense-soft"
         >
           <Trash2 size={13} /> Hapus
         </button>

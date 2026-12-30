@@ -5,7 +5,7 @@ interface SwipeSecondaryAction {
   label: string;
   icon?: ReactNode;
   onClick: () => void;
-  /** Tailwind bg classes for the revealed swipe button (default: bg-blue-600 active:bg-blue-700) */
+  /** Tailwind bg classes for the revealed swipe button (default: bg-primary active:bg-primary-hover) */
   className?: string;
 }
 
@@ -169,8 +169,8 @@ export function SwipeableRow({
                 setOffsetX(0);
                 secondaryAction.onClick();
               }}
-              className={`flex w-[76px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-white transition ${
-                secondaryAction.className ?? 'bg-blue-600 active:bg-blue-700'
+              className={`flex w-[76px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-primary-foreground transition ${
+                secondaryAction.className ?? 'bg-primary active:bg-primary-hover'
               }`}
               aria-label={`${secondaryAction.label} ${itemLabel}`}
             >
@@ -185,7 +185,7 @@ export function SwipeableRow({
               setOffsetX(0);
               onDelete();
             }}
-            className={`flex ${secondaryAction ? 'w-[76px]' : 'w-[84px]'} flex-col items-center justify-center gap-1 bg-rose-600 text-[11px] font-medium text-white transition active:bg-rose-700`}
+            className={`flex ${secondaryAction ? 'w-[76px]' : 'w-[84px]'} flex-col items-center justify-center gap-1 bg-expense-strong text-[11px] font-medium text-expense-foreground transition active:opacity-90`}
             aria-label={`Hapus ${itemLabel}`}
           >
             <Trash2 size={15} />
@@ -222,7 +222,7 @@ export function SwipeableRow({
             transform: `translateX(${offsetX}px)`,
             transition: dragging ? 'none' : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          className="relative z-10 bg-white touch-pan-y"
+          className="relative z-10 bg-card touch-pan-y"
         >
           {children}
         </div>
@@ -236,14 +236,14 @@ export function SwipeableRow({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-3 shadow-xl space-y-2"
+            className="w-full max-w-sm rounded-xl border border-border bg-card p-3 shadow-xl space-y-2"
           >
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
-              <p className="truncate text-xs font-semibold text-zinc-900">{itemLabel}</p>
+            <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+              <p className="truncate text-xs font-semibold text-foreground">{itemLabel}</p>
               <button
                 type="button"
                 onClick={() => setPressModalOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100"
+                className="rounded-md p-1 text-subtle-foreground hover:bg-muted"
               >
                 <X size={14} />
               </button>
@@ -256,7 +256,7 @@ export function SwipeableRow({
                   setPressModalOpen(false);
                   secondaryAction.onClick();
                 }}
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-blue-600 text-xs font-medium text-white hover:bg-blue-700"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary text-xs font-medium text-primary-foreground hover:bg-primary-hover"
               >
                 {secondaryAction.icon} {secondaryAction.label}
               </button>
@@ -269,7 +269,7 @@ export function SwipeableRow({
                   setPressModalOpen(false);
                   onEdit();
                 }}
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-zinc-200 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-border bg-card text-xs font-medium text-foreground hover:bg-muted"
               >
                 <Pencil size={14} /> Edit
               </button>
@@ -281,7 +281,7 @@ export function SwipeableRow({
                 setPressModalOpen(false);
                 onDelete();
               }}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-rose-600 text-xs font-medium text-white hover:bg-rose-700"
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-expense-strong text-xs font-medium text-expense-foreground hover:opacity-90"
             >
               <Trash2 size={14} /> Hapus
             </button>
@@ -289,7 +289,7 @@ export function SwipeableRow({
             <button
               type="button"
               onClick={() => setPressModalOpen(false)}
-              className="flex h-9 w-full items-center justify-center rounded-md text-xs font-medium text-zinc-500 hover:bg-zinc-100"
+              className="flex h-9 w-full items-center justify-center rounded-md text-xs font-medium text-muted-foreground hover:bg-muted"
             >
               Batal
             </button>

@@ -149,21 +149,21 @@ export function ReportsView() {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-base font-semibold tracking-tight text-zinc-950">Export Report</h2>
+            <h2 className="text-base font-semibold tracking-tight text-foreground">Export Report</h2>
             <InfoTooltip
               align="left"
               text="Unduh laporan keuangan dalam format Excel (.xlsx) 4 sheet, CSV UTF-8, atau PDF siap cetak."
             />
           </div>
-          <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-xs font-medium">
+          <div className="inline-flex rounded-md bg-muted p-0.5 text-xs font-medium">
             <button
               type="button"
               onClick={() => setScope('month')}
               className={`rounded-sm px-3 py-1 ${
-                scope === 'month' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+                scope === 'month' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
@@ -172,7 +172,7 @@ export function ReportsView() {
               type="button"
               onClick={() => setScope('all')}
               className={`rounded-sm px-3 py-1 ${
-                scope === 'all' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+                scope === 'all' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               Semua Waktu
@@ -214,17 +214,17 @@ export function ReportsView() {
             return (
               <div
                 key={item.label}
-                className="flex items-center justify-between gap-2.5 rounded-xl border border-zinc-200 bg-white p-3.5 shadow-2xs transition hover:border-blue-400 hover:bg-zinc-50/50"
+                className="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-card p-3.5 shadow-2xs transition hover:border-primary hover:bg-muted/50"
               >
                 <button
                   type="button"
                   onClick={item.action}
                   className="flex flex-1 items-center gap-2.5 text-left"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-600">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary-soft-border bg-primary-soft text-primary">
                     <Icon size={16} />
                   </span>
-                  <span className="text-sm font-semibold text-zinc-900">{item.label}</span>
+                  <span className="text-sm font-semibold text-foreground">{item.label}</span>
                 </button>
                 <InfoTooltip align="right" text={item.tip} />
               </div>
@@ -233,23 +233,23 @@ export function ReportsView() {
         </div>
 
         {status && (
-          <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-medium text-blue-800">
+          <div className="mt-4 rounded-lg border border-primary-soft-border bg-primary-soft/70 px-3.5 py-2 text-xs font-medium text-primary-soft-foreground">
             {status}
           </div>
         )}
       </section>
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-3">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <CalendarClock size={15} className="text-blue-600" />
-            <h3 className="text-sm font-semibold text-zinc-900">Pengaturan Cutoff Bulanan</h3>
+            <CalendarClock size={15} className="text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">Pengaturan Cutoff Bulanan</h3>
             <InfoTooltip
               align="left"
               text="Tentukan tanggal awal siklus bulanan (misal tanggal gajian 25). Periode Desember 2026 dengan cutoff 25 mencakup 25 Nov – 24 Des 2026."
             />
           </div>
-          <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+          <span className="rounded-md border border-primary-soft-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-soft-foreground">
             {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
           </span>
         </div>
@@ -277,8 +277,8 @@ export function ReportsView() {
                 }}
                 className={`h-8 rounded-md border px-2.5 text-xs font-medium transition ${
                   monthCutoffDay === d
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                    ? 'border-primary bg-primary-soft text-primary-soft-foreground'
+                    : 'border-border bg-card text-foreground hover:bg-muted'
                 }`}
               >
                 Tgl {d}
@@ -286,14 +286,14 @@ export function ReportsView() {
             ))}
           </div>
         </div>
-        <p className="text-[11px] text-zinc-500">
+        <p className="text-[11px] text-muted-foreground">
           Berlaku untuk ringkasan Beranda, Budget, Analitik, filter Riwayat Transaksi, dan Export laporan. Tersimpan otomatis di browser Anda.
         </p>
       </section>
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs space-y-3">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
         <div className="flex items-center gap-1.5">
-          <h3 className="text-sm font-semibold text-zinc-900">Backup & Data Lokal</h3>
+          <h3 className="text-sm font-semibold text-foreground">Backup & Data Lokal</h3>
           <InfoTooltip
             align="left"
             text="Data tersimpan Local-First di browser Anda. Gunakan Backup/Restore JSON untuk mencadangkan atau memindahkan data."
@@ -307,7 +307,7 @@ export function ReportsView() {
               exportBackupJSON({ wallets, categories, transactions, budgets, reminders });
               setStatus('Backup JSON diunduh.');
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs hover:bg-blue-700"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-2xs hover:bg-primary-hover"
           >
             <Download size={13} /> Backup JSON
           </button>
@@ -315,7 +315,7 @@ export function ReportsView() {
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 shadow-2xs hover:bg-zinc-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground shadow-2xs hover:bg-muted"
           >
             <Upload size={13} /> Restore JSON
           </button>
@@ -327,7 +327,7 @@ export function ReportsView() {
               loadDemoData();
               setStatus('Data demo dimuat ulang.');
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 shadow-2xs hover:bg-zinc-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground shadow-2xs hover:bg-muted"
           >
             <RefreshCw size={13} /> Muat Demo
           </button>
@@ -345,7 +345,7 @@ export function ReportsView() {
               }
               handleResetLocalOnly();
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-600 shadow-2xs hover:bg-rose-50 disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-expense-border bg-card px-3 text-xs font-medium text-expense shadow-2xs hover:bg-expense-soft disabled:opacity-50"
           >
             {resetBusy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
             Reset Kosong
@@ -353,8 +353,8 @@ export function ReportsView() {
         </div>
 
         {resetConfirmOpen && authEmail && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 space-y-2.5 text-xs">
-            <div className="space-y-1 text-rose-800">
+          <div className="rounded-lg border border-expense-border bg-expense-soft/70 p-3.5 space-y-2.5 text-xs">
+            <div className="space-y-1 text-expense-foreground">
               <p className="font-semibold">Reset data kosong — pilih cakupan reset:</p>
               <p className="text-[11px] leading-relaxed">
                 Pastikan sudah <strong>Backup JSON</strong> terlebih dahulu. Karena tombol <strong>Push ke Supabase</strong> hanya menambah/update data (tidak menghapus baris lama), pilih <strong>Reset Lokal + Supabase</strong> agar data lama/demo tidak tertarik kembali saat Auto-Sync aktif.
@@ -365,7 +365,7 @@ export function ReportsView() {
                 type="button"
                 disabled={resetBusy}
                 onClick={() => void handleResetLocalAndCloud()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-rose-600 px-3 text-xs font-medium text-white shadow-2xs hover:bg-rose-700 disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-expense-strong px-3 text-xs font-medium text-primary-foreground shadow-2xs hover:bg-expense-strong/90 disabled:opacity-50"
               >
                 {resetBusy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                 Reset Lokal + Supabase
@@ -374,7 +374,7 @@ export function ReportsView() {
                 type="button"
                 disabled={resetBusy}
                 onClick={handleResetLocalOnly}
-                className="h-8 rounded-md border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/60 disabled:opacity-50"
+                className="h-8 rounded-md border border-expense-border bg-card px-3 text-xs font-medium text-expense hover:bg-expense-soft disabled:opacity-50"
               >
                 Reset Lokal Saja
               </button>
@@ -382,12 +382,12 @@ export function ReportsView() {
                 type="button"
                 disabled={resetBusy}
                 onClick={() => setResetConfirmOpen(false)}
-                className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                className="h-8 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
               >
                 Batal
               </button>
             </div>
-            <p className="text-[10px] text-rose-700/80">
+            <p className="text-[10px] text-expense-foreground/80">
               Reset Supabase tidak menghapus akun login maupun tautan bot Telegram.
             </p>
           </div>

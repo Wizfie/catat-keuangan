@@ -90,7 +90,7 @@ export function AnalyticsView() {
       slices.push({
         categoryId: '_cmp_income',
         name: 'Pemasukan',
-        color: '#2563eb',
+        color: 'var(--primary)',
         amount: totalIncome,
         percent: incPct,
         subBreakdown: incomeBreakdown.map((c) => ({
@@ -104,7 +104,7 @@ export function AnalyticsView() {
       slices.push({
         categoryId: '_cmp_expense',
         name: 'Pengeluaran',
-        color: '#f43f5e',
+        color: 'var(--expense)',
         amount: totalExpense,
         percent: expPct,
         subBreakdown: expenseBreakdown.map((c) => ({
@@ -150,10 +150,10 @@ export function AnalyticsView() {
     <div className="space-y-4">
       <CalendarHeatmapCard />
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold tracking-tight text-zinc-950">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
               {pieType === 'compare' ? 'Perbandingan Masuk vs Keluar' : 'Kategori & Sub-Kategori'}
             </h2>
             <InfoTooltip
@@ -165,7 +165,7 @@ export function AnalyticsView() {
               }
             />
           </div>
-          <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-xs font-medium">
+          <div className="inline-flex rounded-md bg-muted p-0.5 text-xs font-medium">
             <button
               type="button"
               onClick={() => {
@@ -173,7 +173,7 @@ export function AnalyticsView() {
                 setExpandedCatIds(new Set());
               }}
               className={`rounded-sm px-2.5 py-1 transition sm:px-3 ${
-                pieType === 'expense' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+                pieType === 'expense' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               Pengeluaran
@@ -185,7 +185,7 @@ export function AnalyticsView() {
                 setExpandedCatIds(new Set());
               }}
               className={`rounded-sm px-2.5 py-1 transition sm:px-3 ${
-                pieType === 'income' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+                pieType === 'income' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               Pemasukan
@@ -197,7 +197,7 @@ export function AnalyticsView() {
                 setExpandedCatIds(new Set());
               }}
               className={`rounded-sm px-2.5 py-1 transition sm:px-3 ${
-                pieType === 'compare' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+                pieType === 'compare' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
               }`}
             >
               Masuk vs Keluar
@@ -206,7 +206,7 @@ export function AnalyticsView() {
         </div>
 
         {breakdown.length === 0 ? (
-          <div className="py-10 text-center text-xs text-zinc-400">
+          <div className="py-10 text-center text-xs text-subtle-foreground">
             {pieType === 'compare'
               ? 'Belum ada data pemasukan atau pengeluaran di bulan ini.'
               : `Belum ada data ${pieType === 'expense' ? 'pengeluaran' : 'pemasukan'} di bulan ini.`}
@@ -242,7 +242,7 @@ export function AnalyticsView() {
                         <text
                           x={x}
                           y={y}
-                          fill="#ffffff"
+                          fill="var(--primary-foreground)"
                           textAnchor="middle"
                           dominantBaseline="central"
                           fontSize={10}
@@ -269,17 +269,23 @@ export function AnalyticsView() {
                             : 0;
                       return [`${formatIDR(n)} (${pct}%)`, name];
                     }}
-                    contentStyle={{ borderRadius: '8px', border: '1px solid #e4e4e7', fontSize: '12px' }}
+                    contentStyle={{
+                      borderRadius: '8px',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--popover)',
+                      color: 'var(--popover-foreground)',
+                      fontSize: '12px',
+                    }}
                   />
                 </PieChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                 {pieType === 'compare' ? (
                   <>
-                    <span className="text-[10px] font-medium text-zinc-400">Selisih</span>
+                    <span className="text-[10px] font-medium text-subtle-foreground">Selisih</span>
                     <span
                       className={`text-xs font-semibold tabular-nums ${
-                        netCompare >= 0 ? 'text-blue-600' : 'text-rose-600'
+                        netCompare >= 0 ? 'text-primary' : 'text-expense'
                       }`}
                     >
                       {netCompare > 0 ? '+' : ''}
@@ -288,8 +294,8 @@ export function AnalyticsView() {
                   </>
                 ) : (
                   <>
-                    <span className="text-[10px] font-medium text-zinc-400">Total</span>
-                    <span className="text-xs font-semibold text-zinc-900 tabular-nums">
+                    <span className="text-[10px] font-medium text-subtle-foreground">Total</span>
+                    <span className="text-xs font-semibold text-foreground tabular-nums">
                       {formatCompactIDR(totalBreakdown)}
                     </span>
                   </>
@@ -299,12 +305,12 @@ export function AnalyticsView() {
 
             <div className="space-y-2">
               {pieType === 'compare' && (
-                <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs">
+                <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-xs">
                   <div>
-                    <span className="text-[11px] text-zinc-500">Arus Kas Bersih</span>
+                    <span className="text-[11px] text-muted-foreground">Arus Kas Bersih</span>
                     <p
                       className={`font-semibold tabular-nums ${
-                        netCompare >= 0 ? 'text-blue-600' : 'text-rose-600'
+                        netCompare >= 0 ? 'text-primary' : 'text-expense'
                       }`}
                     >
                       {netCompare > 0 ? '+' : ''}
@@ -313,10 +319,10 @@ export function AnalyticsView() {
                   </div>
                   {savingsRateCompare !== null && (
                     <div className="text-right">
-                      <span className="text-[11px] text-zinc-500">Rasio Tabungan</span>
+                      <span className="text-[11px] text-muted-foreground">Rasio Tabungan</span>
                       <p
                         className={`font-semibold tabular-nums ${
-                          savingsRateCompare >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                          savingsRateCompare >= 0 ? 'text-income' : 'text-expense'
                         }`}
                       >
                         {savingsRateCompare}%
@@ -330,7 +336,7 @@ export function AnalyticsView() {
                   <button
                     type="button"
                     onClick={toggleAllCats}
-                    className="text-[11px] font-medium text-blue-600 hover:underline"
+                    className="text-[11px] font-medium text-primary hover:underline"
                   >
                     {allExpanded ? 'Tutup semua' : 'Buka semua'}
                   </button>
@@ -342,7 +348,7 @@ export function AnalyticsView() {
                 return (
                   <div
                     key={slice.categoryId}
-                    className="rounded-lg border border-zinc-200 bg-zinc-50/40 p-2.5"
+                    className="rounded-lg border border-border bg-muted/40 p-2.5"
                   >
                     <button
                       type="button"
@@ -357,7 +363,7 @@ export function AnalyticsView() {
                         {hasSubs && (
                           <ChevronDown
                             size={14}
-                            className={`shrink-0 text-zinc-400 transition-transform ${
+                            className={`shrink-0 text-subtle-foreground transition-transform ${
                               isOpen ? 'rotate-0' : '-rotate-90'
                             }`}
                           />
@@ -366,30 +372,30 @@ export function AnalyticsView() {
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ backgroundColor: slice.color }}
                         />
-                        <span className="truncate text-xs font-medium text-zinc-900">{slice.name}</span>
-                        <span className="rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 tabular-nums">
+                        <span className="truncate text-xs font-medium text-foreground">{slice.name}</span>
+                        <span className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
                           {slice.percent}%
                         </span>
                       </div>
-                      <span className="shrink-0 text-xs font-semibold text-zinc-950 tabular-nums">
+                      <span className="shrink-0 text-xs font-semibold text-foreground tabular-nums">
                         {formatIDR(slice.amount)}
                       </span>
                     </button>
 
                     {isOpen && (
-                      <div className="mt-2 space-y-1 border-t border-zinc-200/70 pt-2 pl-4">
+                      <div className="mt-2 space-y-1 border-t border-border-subtle pt-2 pl-4">
                         {slice.subBreakdown.map((sub) => {
                           const baseTotal = pieType === 'compare' ? slice.amount : totalBreakdown;
                           const subPct = baseTotal > 0 ? Math.round((sub.amount / baseTotal) * 100) : 0;
                           return (
                             <div
                               key={sub.subCategoryId}
-                              className="flex items-center justify-between gap-2 text-[11px] text-zinc-600"
+                              className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
                             >
                               <span className="truncate">{sub.name}</span>
                               <span className="shrink-0 font-medium tabular-nums">
                                 {formatIDR(sub.amount)}{' '}
-                                <span className="text-[10px] text-zinc-400">({subPct}%)</span>
+                                <span className="text-[10px] text-subtle-foreground">({subPct}%)</span>
                               </span>
                             </div>
                           );
@@ -404,9 +410,9 @@ export function AnalyticsView() {
         )}
       </section>
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
         <div className="mb-3 flex items-center gap-1.5">
-          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">Arus Kas Bulanan (6 Bulan)</h2>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">Arus Kas Bulanan (6 Bulan)</h2>
           <InfoTooltip
             align="left"
             text={`Perbandingan pemasukan vs pengeluaran selama 6 bulan hingga ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}.`}
@@ -415,11 +421,11 @@ export function AnalyticsView() {
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={cashflow} margin={{ top: 22, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
               <YAxis
                 tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
-                tick={{ fontSize: 10, fill: '#71717a' }}
+                tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                 axisLine={false}
                 tickLine={false}
                 width={52}
@@ -429,8 +435,8 @@ export function AnalyticsView() {
                   if (!active || !payload?.length) return null;
                   const row = payload[0]?.payload as (typeof cashflow)[number] | undefined;
                   return (
-                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
-                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
+                    <div className="rounded-lg border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-md">
+                      <p className="mb-1 font-semibold text-foreground">{label}</p>
                       {payload.map((entry) => {
                         const val = Number(entry.value) || 0;
                         const pct =
@@ -440,15 +446,15 @@ export function AnalyticsView() {
                         return (
                           <p key={String(entry.dataKey)} className="flex items-center justify-between gap-3 tabular-nums">
                             <span style={{ color: String(entry.color) }}>{entry.name}</span>
-                            <span className="font-semibold text-zinc-900">
+                            <span className="font-semibold text-foreground">
                               {formatIDR(val)}
-                              <span className="font-normal text-zinc-500">{pct}</span>
+                              <span className="font-normal text-muted-foreground">{pct}</span>
                             </span>
                           </p>
                         );
                       })}
                       {row?.savingsPct !== null && row?.savingsPct !== undefined && (
-                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] text-blue-600 tabular-nums">
+                        <p className="mt-1 border-t border-border-subtle pt-1 text-[11px] text-primary tabular-nums">
                           Rasio tabungan: <strong>{row.savingsPct}%</strong>
                         </p>
                       )}
@@ -457,20 +463,20 @@ export function AnalyticsView() {
                 }}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="income" name="Pemasukan" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={24}>
+              <Bar dataKey="income" name="Pemasukan" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={24}>
                 <LabelList
                   dataKey="income"
                   position="top"
                   formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
+                  style={{ fontSize: 9, fontWeight: 600, fill: 'var(--primary)' }}
                 />
               </Bar>
-              <Bar dataKey="expense" name="Pengeluaran" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={24}>
+              <Bar dataKey="expense" name="Pengeluaran" fill="var(--expense)" radius={[4, 4, 0, 0]} maxBarSize={24}>
                 <LabelList
                   dataKey="expense"
                   position="top"
                   formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#e11d48' }}
+                  style={{ fontSize: 9, fontWeight: 600, fill: 'var(--expense)' }}
                 />
               </Bar>
             </BarChart>
@@ -478,9 +484,9 @@ export function AnalyticsView() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
         <div className="mb-3 flex items-center gap-1.5">
-          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">Tren Net Worth</h2>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">Tren Net Worth</h2>
           <InfoTooltip
             align="left"
             text="Grafik perkembangan Net Worth, Total Aset, dan Total Liabilitas selama 6 bulan terakhir."
@@ -489,11 +495,11 @@ export function AnalyticsView() {
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={netWorthHistory} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
               <YAxis
                 tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
-                tick={{ fontSize: 10, fill: '#71717a' }}
+                tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                 axisLine={false}
                 tickLine={false}
                 width={52}
@@ -503,18 +509,18 @@ export function AnalyticsView() {
                   if (!active || !payload?.length) return null;
                   const row = payload[0]?.payload as (typeof netWorthHistory)[number] | undefined;
                   return (
-                    <div className="rounded-lg border border-zinc-200 bg-white p-2.5 text-xs shadow-md">
-                      <p className="mb-1 font-semibold text-zinc-900">{label}</p>
+                    <div className="rounded-lg border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-md">
+                      <p className="mb-1 font-semibold text-foreground">{label}</p>
                       {payload.map((entry) => (
                         <p key={String(entry.dataKey)} className="flex items-center justify-between gap-3 tabular-nums">
                           <span style={{ color: String(entry.color) }}>{entry.name}</span>
-                          <span className="font-semibold text-zinc-900">{formatIDR(Number(entry.value) || 0)}</span>
+                          <span className="font-semibold text-foreground">{formatIDR(Number(entry.value) || 0)}</span>
                         </p>
                       ))}
                       {row?.momPct !== null && row?.momPct !== undefined && (
-                        <p className="mt-1 border-t border-zinc-100 pt-1 text-[11px] tabular-nums">
+                        <p className="mt-1 border-t border-border-subtle pt-1 text-[11px] tabular-nums">
                           Perubahan MoM:{' '}
-                          <strong className={row.momPct >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                          <strong className={row.momPct >= 0 ? 'text-income' : 'text-expense'}>
                             {row.momPct > 0 ? '+' : ''}
                             {row.momPct}%
                           </strong>
@@ -529,10 +535,10 @@ export function AnalyticsView() {
                 type="monotone"
                 dataKey="netWorth"
                 name="Net Worth"
-                stroke="#2563eb"
+                stroke="var(--primary)"
                 strokeWidth={2}
-                dot={{ r: 3, fill: '#2563eb' }}
-                fill="#2563eb"
+                dot={{ r: 3, fill: 'var(--primary)' }}
+                fill="var(--primary)"
                 fillOpacity={0.08}
               >
                 <LabelList
@@ -540,25 +546,25 @@ export function AnalyticsView() {
                   position="top"
                   offset={8}
                   formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: '#2563eb' }}
+                  style={{ fontSize: 9, fontWeight: 600, fill: 'var(--primary)' }}
                 />
               </Area>
               <Area
                 type="monotone"
                 dataKey="assets"
                 name="Total Aset"
-                stroke="#10b981"
+                stroke="var(--income)"
                 strokeWidth={1.6}
-                dot={{ r: 2, fill: '#10b981' }}
+                dot={{ r: 2, fill: 'var(--income)' }}
                 fill="none"
               />
               <Area
                 type="monotone"
                 dataKey="liabilities"
                 name="Total Liabilitas"
-                stroke="#e11d48"
+                stroke="var(--expense)"
                 strokeWidth={1.6}
-                dot={{ r: 2, fill: '#e11d48' }}
+                dot={{ r: 2, fill: 'var(--expense)' }}
                 fill="none"
               />
             </AreaChart>

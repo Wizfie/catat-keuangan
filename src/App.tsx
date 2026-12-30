@@ -329,9 +329,9 @@ export default function App() {
 
   if (hasSupabaseConfig && !authReady) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-zinc-500">
-        <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs font-medium shadow-2xs">
-          <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
+      <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
+        <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs font-medium shadow-2xs">
+          <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
           Memeriksa sesi akun...
         </div>
       </div>
@@ -343,22 +343,22 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-950">
+    <div className="min-h-screen bg-background text-foreground">
       {/* Minimalist Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-xs">
           <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-1.5 px-2.5 sm:gap-2 sm:px-5">
             {/* Brand */}
             <div className="flex items-center gap-2 min-w-0 sm:gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <Wallet size={16} strokeWidth={2} />
               </div>
               <div className="min-w-0 leading-tight">
-                <h1 className="truncate text-sm font-semibold tracking-tight text-zinc-950">
+                <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
                   DompetKu
                 </h1>
-                <p className="truncate text-[11px] text-zinc-500 tabular-nums">
+                <p className="truncate text-[11px] text-muted-foreground tabular-nums">
                   {isDesktop && 'Net Worth '}
-                  <span className="font-medium text-blue-600" title={formatIDR(nw.netWorth)}>
+                  <span className="font-medium text-primary" title={formatIDR(nw.netWorth)}>
                     <span className="sm:hidden">{formatCompactIDR(nw.netWorth)}</span>
                     <span className="hidden sm:inline">{formatIDR(nw.netWorth)}</span>
                   </span>
@@ -368,11 +368,11 @@ export default function App() {
 
             {/* Month Switcher (hidden on Thermal Utility mode) */}
             {!isThermalMode && (
-            <div className="relative flex shrink-0 items-center rounded-md border border-zinc-200 bg-white p-0.5 shadow-2xs">
+            <div className="relative flex shrink-0 items-center rounded-md border border-border bg-card p-0.5 shadow-2xs">
               <button
                 type="button"
                 onClick={() => setSelectedMonth(shiftMonth(selectedMonth, -1))}
-                className="flex h-7 w-6 items-center justify-center rounded-sm text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 sm:w-7"
+                className="flex h-7 w-6 items-center justify-center rounded-sm text-muted-foreground transition hover:bg-muted hover:text-foreground sm:w-7"
                 aria-label="Bulan sebelumnya"
               >
                 <ChevronLeft size={14} />
@@ -388,13 +388,13 @@ export default function App() {
                   setAlertPopoverOpen(false);
                 }}
                 title={`Periode: ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)} (klik untuk pilih bulan)`}
-                className="flex min-w-[54px] flex-col items-center justify-center whitespace-nowrap rounded-sm px-1 py-0.5 text-center transition hover:bg-zinc-100 sm:min-w-[126px] sm:px-1.5"
+                className="flex min-w-[54px] flex-col items-center justify-center whitespace-nowrap rounded-sm px-1 py-0.5 text-center transition hover:bg-muted sm:min-w-[126px] sm:px-1.5"
               >
-                <span className="text-xs font-medium leading-tight text-zinc-800">
+                <span className="text-xs font-medium leading-tight text-foreground">
                   {isDesktop ? formatMonthLabel(selectedMonth) : formatShortMonthLabel(selectedMonth)}
                 </span>
                 {monthCutoffDay > 1 && (
-                  <span className="hidden text-[9px] leading-none text-blue-600 sm:block">
+                  <span className="hidden text-[9px] leading-none text-primary sm:block">
                     {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
                   </span>
                 )}
@@ -402,39 +402,39 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSelectedMonth(shiftMonth(selectedMonth, 1))}
-                className="flex h-7 w-6 items-center justify-center rounded-sm text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 sm:w-7"
+                className="flex h-7 w-6 items-center justify-center rounded-sm text-muted-foreground transition hover:bg-muted hover:text-foreground sm:w-7"
                 aria-label="Bulan berikutnya"
               >
                 <ChevronRight size={14} />
               </button>
 
               {monthPickerOpen && (
-                <div className="absolute left-1/2 top-full z-50 mt-2 w-64 max-w-[90vw] -translate-x-1/2 rounded-xl border border-zinc-200 bg-white p-3 shadow-lg">
-                  <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2">
-                    <span className="text-xs font-semibold text-zinc-900">Filter Periode</span>
+                <div className="absolute left-1/2 top-full z-50 mt-2 w-64 max-w-[90vw] -translate-x-1/2 rounded-xl border border-border bg-popover p-3 shadow-lg">
+                  <div className="mb-2 flex items-center justify-between border-b border-border-subtle pb-2">
+                    <span className="text-xs font-semibold text-foreground">Filter Periode</span>
                     <button
                       type="button"
                       onClick={() => setMonthPickerOpen(false)}
-                      className="rounded-sm p-0.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                      className="rounded-sm p-0.5 text-subtle-foreground hover:bg-muted hover:text-card-foreground"
                     >
                       <X size={14} />
                     </button>
                   </div>
 
-                  <div className="mb-2.5 flex items-center justify-between rounded-md border border-zinc-200 bg-zinc-50/70 px-1 py-0.5">
+                  <div className="mb-2.5 flex items-center justify-between rounded-md border border-border bg-muted/70 px-1 py-0.5">
                     <button
                       type="button"
                       onClick={() => setPickerYear((y) => y - 1)}
-                      className="flex h-6 w-6 items-center justify-center rounded-sm text-zinc-500 hover:bg-white hover:text-zinc-900"
+                      className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-card hover:text-foreground"
                       aria-label="Tahun sebelumnya"
                     >
                       <ChevronLeft size={13} />
                     </button>
-                    <span className="text-xs font-semibold text-zinc-900 tabular-nums">{pickerYear}</span>
+                    <span className="text-xs font-semibold text-foreground tabular-nums">{pickerYear}</span>
                     <button
                       type="button"
                       onClick={() => setPickerYear((y) => y + 1)}
-                      className="flex h-6 w-6 items-center justify-center rounded-sm text-zinc-500 hover:bg-white hover:text-zinc-900"
+                      className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-card hover:text-foreground"
                       aria-label="Tahun berikutnya"
                     >
                       <ChevronRight size={13} />
@@ -456,10 +456,10 @@ export default function App() {
                           }}
                           className={`h-8 rounded-md border text-xs font-medium transition ${
                             isSelected
-                              ? 'border-blue-600 bg-blue-600 text-white'
+                              ? 'border-primary bg-primary text-primary-foreground'
                               : isCurrent
-                                ? 'border-blue-300 bg-blue-50/70 text-blue-700 hover:bg-blue-50'
-                                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                                ? 'border-primary-soft-border bg-primary-soft/70 text-primary-soft-foreground hover:bg-primary-soft'
+                                : 'border-border bg-card text-card-foreground hover:bg-muted'
                           }`}
                         >
                           {mName}
@@ -468,8 +468,8 @@ export default function App() {
                     })}
                   </div>
 
-                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2">
-                    <span className="truncate text-[10px] text-zinc-500 tabular-nums">
+                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
+                    <span className="truncate text-[10px] text-muted-foreground tabular-nums">
                       {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
                     </span>
                     {selectedMonth !== currentPeriodKey && (
@@ -479,7 +479,7 @@ export default function App() {
                           setSelectedMonth(currentPeriodKey);
                           setMonthPickerOpen(false);
                         }}
-                        className="shrink-0 text-[11px] font-medium text-blue-600 hover:underline"
+                        className="shrink-0 text-[11px] font-medium text-primary hover:underline"
                       >
                         Periode ini
                       </button>
@@ -514,25 +514,25 @@ export default function App() {
                       : 'hidden sm:inline-flex'
                   } h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
                     !authEmail || pendingSyncConflict
-                      ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      ? 'border-warning-border bg-warning-soft text-warning hover:opacity-90'
                       : realtimeStatus === 'live'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        ? 'border-income-border bg-income-soft text-income'
                         : realtimeStatus === 'error'
-                          ? 'border-rose-200 bg-rose-50 text-rose-700'
-                          : 'border-zinc-200 bg-white text-zinc-600'
+                          ? 'border-expense-border bg-expense-soft text-expense'
+                          : 'border-border bg-card text-muted-foreground'
                   }`}
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       !authEmail || pendingSyncConflict
-                        ? 'bg-amber-500 animate-pulse'
+                        ? 'bg-warning animate-pulse'
                         : realtimeStatus === 'live'
-                          ? 'bg-emerald-500'
+                          ? 'bg-income'
                           : realtimeStatus === 'error'
-                            ? 'bg-rose-500'
+                            ? 'bg-expense'
                             : realtimeStatus === 'connecting' || realtimeStatus === 'syncing'
-                              ? 'bg-blue-500 animate-pulse'
-                              : 'bg-zinc-400'
+                              ? 'bg-primary animate-pulse'
+                              : 'bg-subtle-foreground'
                     }`}
                   />
                   <span>
@@ -555,7 +555,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="hidden h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950 sm:flex"
+                className="hidden h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-2xs transition hover:bg-muted hover:text-foreground sm:flex"
                 aria-label={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
                 title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
               >
@@ -571,31 +571,31 @@ export default function App() {
                     setMonthPickerOpen(false);
                     if (!alertPopoverOpen) markAllAlertsRead();
                   }}
-                  className="relative flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950"
+                  className="relative flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-2xs transition hover:bg-muted hover:text-foreground"
                   aria-label="Notifikasi & Alert"
                 >
                   <Bell size={15} />
                   {unreadAlerts > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white">
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-expense-strong px-1 text-[10px] font-semibold text-expense-foreground">
                       {unreadAlerts}
                     </span>
                   )}
                 </button>
 
                 {alertPopoverOpen && (
-                  <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-zinc-200 bg-white p-3 shadow-lg z-50">
-                    <div className="mb-2 flex items-center justify-between border-b border-zinc-100 pb-2">
-                      <span className="text-xs font-semibold text-zinc-900">Notifikasi & Alert</span>
+                  <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-border bg-popover p-3 shadow-lg z-50">
+                    <div className="mb-2 flex items-center justify-between border-b border-border-subtle pb-2">
+                      <span className="text-xs font-semibold text-foreground">Notifikasi & Alert</span>
                       <button
                         type="button"
                         onClick={() => setAlertPopoverOpen(false)}
-                        className="rounded-sm p-0.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                        className="rounded-sm p-0.5 text-subtle-foreground hover:bg-muted hover:text-card-foreground"
                       >
                         <X size={14} />
                       </button>
                     </div>
                     {alerts.length === 0 ? (
-                      <p className="py-5 text-center text-xs text-zinc-400">Tidak ada peringatan.</p>
+                      <p className="py-5 text-center text-xs text-subtle-foreground">Tidak ada peringatan.</p>
                     ) : (
                       <div className="max-h-72 space-y-2 overflow-y-auto">
                         {alerts.map((al) => (
@@ -603,8 +603,8 @@ export default function App() {
                             key={al.id}
                             className={`flex items-start justify-between gap-2 rounded-lg border p-2.5 text-xs ${
                               al.severity === 'danger'
-                                ? 'border-rose-200 bg-rose-50/60 text-rose-900'
-                                : 'border-amber-200 bg-amber-50/60 text-amber-900'
+                                ? 'border-expense-border bg-expense-soft/60 text-expense'
+                                : 'border-warning-border bg-warning-soft/60 text-warning'
                             }`}
                           >
                             <div className="min-w-0">
@@ -634,12 +634,12 @@ export default function App() {
                     setAlertPopoverOpen(false);
                     setMobileMenuOpen(true);
                   }}
-                  className="relative flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-950"
+                  className="relative flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-2xs transition hover:bg-muted hover:text-foreground"
                   aria-label="Buka menu navigasi"
                 >
                   <Menu size={16} />
                   {integration.syncEnabled && realtimeStatus === 'live' && (
-                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-income" />
                   )}
                 </button>
               )}
@@ -649,10 +649,10 @@ export default function App() {
 
         {/* Unauthenticated Local-Mode Notice (prevents Cloudflare OTP vs Supabase Auth confusion) */}
         {hasSupabaseConfig && !authEmail && !dismissedLoginBanner && activeTab !== 'telegram' && (
-          <div className="border-b border-amber-200 bg-amber-50/70">
-            <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-2 text-xs text-amber-900 sm:px-5">
+          <div className="border-b border-warning-border bg-warning-soft/70">
+            <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-2 text-xs text-warning sm:px-5">
               <div className="flex items-center gap-2 min-w-0">
-                <AlertTriangle size={14} className="shrink-0 text-amber-600" />
+                <AlertTriangle size={14} className="shrink-0 text-warning" />
                 <span className="truncate">
                   Mode lokal — belum login akun Supabase. Login agar data tersinkron otomatis ke cloud.
                 </span>
@@ -661,14 +661,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('telegram')}
-                  className="h-7 rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                  className="h-7 rounded-md bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:bg-primary-hover"
                 >
                   Masuk Akun
                 </button>
                 <button
                   type="button"
                   onClick={() => setDismissedLoginBanner(true)}
-                  className="rounded-md p-1 text-amber-700/70 hover:bg-amber-100 hover:text-amber-900"
+                  className="rounded-md p-1 text-warning/70 hover:bg-warning-soft hover:text-warning"
                   aria-label="Tutup pemberitahuan"
                 >
                   <X size={13} />
@@ -690,7 +690,7 @@ export default function App() {
             {/* Left Sidebar (shadcn Dashboard style) */}
             <aside className="sticky top-[4.75rem] flex h-[calc(100vh-6rem)] flex-col justify-between">
               <nav className="space-y-0.5">
-                <p className="px-2.5 pb-1.5 text-[11px] font-medium text-zinc-400">Menu</p>
+                <p className="px-2.5 pb-1.5 text-[11px] font-medium text-subtle-foreground">Menu</p>
                 {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const active = activeTab === item.id;
@@ -701,8 +701,8 @@ export default function App() {
                       onClick={() => setActiveTab(item.id)}
                       className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs font-medium transition ${
                         active
-                          ? 'bg-blue-50 text-blue-700 font-semibold'
-                          : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950'
+                          ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                       }`}
                     >
                       <Icon size={15} strokeWidth={active ? 2.1 : 1.8} />
@@ -711,8 +711,8 @@ export default function App() {
                   );
                 })}
 
-                <div className="mt-4 border-t border-zinc-200 pt-3">
-                  <p className="px-2.5 pb-1.5 text-[11px] font-medium text-zinc-400">Alat Usaha</p>
+                <div className="mt-4 border-t border-border pt-3">
+                  <p className="px-2.5 pb-1.5 text-[11px] font-medium text-subtle-foreground">Alat Usaha</p>
                   {UTILITY_NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -723,8 +723,8 @@ export default function App() {
                         onClick={() => setActiveTab(item.id)}
                         className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs font-medium transition ${
                           active
-                            ? 'bg-blue-50 text-blue-700 font-semibold'
-                            : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950'
+                            ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                         }`}
                       >
                         <Icon size={15} strokeWidth={active ? 2.1 : 1.8} />
@@ -735,7 +735,7 @@ export default function App() {
                 </div>
               </nav>
 
-              <p className="px-2.5 pt-4 text-[10px] font-medium text-zinc-400 tabular-nums">
+              <p className="px-2.5 pt-4 text-[10px] font-medium text-subtle-foreground tabular-nums">
                 DompetKu v{__APP_VERSION__}
               </p>
             </aside>
@@ -746,15 +746,15 @@ export default function App() {
             {/* Right Companion Pane (hidden on Thermal Utility mode so no calculator/finance input overlaps) */}
             {!isThermalMode && (
             <aside className="sticky top-[4.75rem] h-[calc(100vh-6rem)] overflow-y-auto pr-0.5">
-              <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3.5">
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-xs font-medium">
+              <div className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-3.5">
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
                   <button
                     type="button"
                     onClick={() => setRightPaneTab('entry')}
                     className={`rounded-md py-1.5 transition ${
                       rightPaneTab === 'entry'
-                        ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
-                        : 'text-zinc-500 hover:text-zinc-900'
+                        ? 'bg-card text-foreground shadow-2xs font-semibold'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     Catat & Struk
@@ -764,13 +764,13 @@ export default function App() {
                     onClick={() => setRightPaneTab('insights')}
                     className={`rounded-md py-1.5 transition ${
                       rightPaneTab === 'insights'
-                        ? 'bg-white text-zinc-950 shadow-2xs font-semibold'
-                        : 'text-zinc-500 hover:text-zinc-900'
+                        ? 'bg-card text-foreground shadow-2xs font-semibold'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     Detail & Alert
                     {budgetStatuses.some((b) => b.status !== 'safe') && (
-                      <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-rose-500 align-middle" />
+                      <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-expense align-middle" />
                     )}
                   </button>
                 </div>
@@ -785,7 +785,7 @@ export default function App() {
                         onClose={() => setSelectedTransactionId(null)}
                       />
                     ) : (
-                      <div className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-200 px-3 py-3 text-xs text-zinc-400">
+                      <div className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-border px-3 py-3 text-xs text-subtle-foreground">
                         <span>Belum ada transaksi dipilih</span>
                         <InfoTooltip
                           align="right"
@@ -795,52 +795,52 @@ export default function App() {
                     )}
 
                     {/* Compact Net Worth */}
-                    <div className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-3 space-y-1.5">
-                      <p className="text-[11px] font-medium text-zinc-500">Ringkasan Net Worth</p>
+                    <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-1.5">
+                      <p className="text-[11px] font-medium text-muted-foreground">Ringkasan Net Worth</p>
                       <div className="flex justify-between text-xs">
-                        <span className="text-zinc-500">Total Aset</span>
-                        <span className="font-medium text-emerald-600 tabular-nums">{formatIDR(nw.totalAssets)}</span>
+                        <span className="text-muted-foreground">Total Aset</span>
+                        <span className="font-medium text-income tabular-nums">{formatIDR(nw.totalAssets)}</span>
                       </div>
                       <div className="flex justify-between text-xs">
-                        <span className="text-zinc-500">Total Liabilitas</span>
-                        <span className="font-medium text-rose-600 tabular-nums">-{formatIDR(nw.totalLiabilities)}</span>
+                        <span className="text-muted-foreground">Total Liabilitas</span>
+                        <span className="font-medium text-expense tabular-nums">-{formatIDR(nw.totalLiabilities)}</span>
                       </div>
-                      <div className="flex justify-between border-t border-zinc-200 pt-1.5 text-xs font-semibold">
-                        <span className="text-zinc-900">Net Worth</span>
-                        <span className="text-blue-600 tabular-nums">{formatIDR(nw.netWorth)}</span>
+                      <div className="flex justify-between border-t border-border pt-1.5 text-xs font-semibold">
+                        <span className="text-foreground">Net Worth</span>
+                        <span className="text-primary tabular-nums">{formatIDR(nw.netWorth)}</span>
                       </div>
                     </div>
 
                     {/* Budget Monitor */}
                     <div className="space-y-2">
-                      <p className="text-[11px] font-medium text-zinc-500">Monitor Budget</p>
+                      <p className="text-[11px] font-medium text-muted-foreground">Monitor Budget</p>
                       {budgetStatuses.map((b) => (
-                        <div key={b.budget.id} className="rounded-lg border border-zinc-200 p-2.5 text-xs">
+                        <div key={b.budget.id} className="rounded-lg border border-border p-2.5 text-xs">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-medium text-zinc-800">
+                            <span className="truncate font-medium text-foreground">
                               {b.categoryName}
                               {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
                             </span>
                             <span
                               className={`shrink-0 font-semibold tabular-nums ${
                                 b.status === 'exceeded'
-                                  ? 'text-rose-600'
+                                  ? 'text-expense'
                                   : b.status === 'warning'
-                                    ? 'text-amber-600'
-                                    : 'text-emerald-600'
+                                    ? 'text-warning'
+                                    : 'text-income'
                               }`}
                             >
                               {b.percent}%
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
                             <div
                               className={`h-full rounded-full ${
                                 b.status === 'exceeded'
-                                  ? 'bg-rose-600'
+                                  ? 'bg-expense-strong'
                                   : b.status === 'warning'
-                                    ? 'bg-amber-500'
-                                    : 'bg-blue-600'
+                                    ? 'bg-warning'
+                                    : 'bg-primary'
                               }`}
                               style={{ width: `${Math.min(100, b.percent)}%` }}
                             />
@@ -850,11 +850,11 @@ export default function App() {
                     </div>
 
                     {dueReminders.length > 0 && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-xs text-amber-900">
+                      <div className="rounded-lg border border-warning-border bg-warning-soft/50 p-3 text-xs text-warning">
                         <p className="flex items-center gap-1.5 font-medium">
                           <AlertTriangle size={13} /> {dueReminders.length} Pengingat Aktif
                         </p>
-                        <ul className="mt-1.5 space-y-1 text-[11px] text-amber-800">
+                        <ul className="mt-1.5 space-y-1 text-[11px] text-warning">
                           {dueReminders.slice(0, 3).map((d) => (
                             <li key={d.reminder.id}>· {d.reminder.title}</li>
                           ))}
@@ -876,7 +876,7 @@ export default function App() {
 
         {/* Mobile Bottom Navigation Bar */}
         {!isDesktop && (
-          <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur-xs">
+          <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 backdrop-blur-xs">
             <div className="mx-auto grid max-w-lg grid-cols-5 items-center px-2 py-1.5">
               {(
                 [
@@ -892,7 +892,7 @@ export default function App() {
                     type="button"
                     onClick={() => setActiveTab(item.id)}
                     className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium ${
-                      active ? 'text-blue-600' : 'text-zinc-400'
+                      active ? 'text-primary' : 'text-subtle-foreground'
                     }`}
                   >
                     <Icon size={18} strokeWidth={active ? 2.2 : 1.8} />
@@ -907,7 +907,7 @@ export default function App() {
                   type="button"
                   onClick={() => setMobileSheetOpen(true)}
                   aria-label="Catat transaksi baru"
-                  className="-mt-4 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/20 ring-4 ring-white transition hover:bg-blue-700 active:scale-95"
+                  className="-mt-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 ring-4 ring-card transition hover:bg-primary-hover active:scale-95"
                 >
                   <Plus size={20} strokeWidth={2.2} />
                 </button>
@@ -928,7 +928,7 @@ export default function App() {
                     type="button"
                     onClick={() => setActiveTab(item.id)}
                     className={`flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium ${
-                      active ? 'text-blue-600' : 'text-zinc-400'
+                      active ? 'text-primary' : 'text-subtle-foreground'
                     }`}
                   >
                     <Icon size={18} strokeWidth={active ? 2.2 : 1.8} />
@@ -948,12 +948,12 @@ export default function App() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg rounded-t-2xl border-t border-zinc-200 bg-white p-4 pb-6 shadow-xl"
+              className="w-full max-w-lg rounded-t-2xl border-t border-border bg-card p-4 pb-6 shadow-xl"
             >
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-200" />
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-zinc-950">Menu DompetKu</h2>
+                  <h2 className="text-sm font-semibold text-foreground">Menu DompetKu</h2>
                   {hasSupabaseConfig && (
                     <button
                       type="button"
@@ -963,23 +963,23 @@ export default function App() {
                       }}
                       className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium ${
                         !authEmail || pendingSyncConflict
-                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          ? 'border-warning-border bg-warning-soft text-warning'
                           : realtimeStatus === 'live'
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            ? 'border-income-border bg-income-soft text-income'
                             : realtimeStatus === 'error'
-                              ? 'border-rose-200 bg-rose-50 text-rose-700'
-                              : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                              ? 'border-expense-border bg-expense-soft text-expense'
+                              : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           !authEmail || pendingSyncConflict
-                            ? 'bg-amber-500'
+                            ? 'bg-warning'
                             : realtimeStatus === 'live'
-                              ? 'bg-emerald-500'
+                              ? 'bg-income'
                               : realtimeStatus === 'error'
-                                ? 'bg-rose-500'
-                                : 'bg-blue-500'
+                                ? 'bg-expense'
+                                : 'bg-primary'
                         }`}
                       />
                       {!authEmail
@@ -998,7 +998,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={toggleTheme}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-card-foreground hover:bg-muted"
                     aria-label={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
                   >
                     {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
@@ -1007,7 +1007,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                    className="rounded-md p-1 text-subtle-foreground hover:bg-muted hover:text-card-foreground"
                     aria-label="Tutup menu"
                   >
                     <X size={16} />
@@ -1028,8 +1028,8 @@ export default function App() {
                       }}
                       className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition ${
                         active
-                          ? 'border-blue-200 bg-blue-50 text-blue-700 font-semibold'
-                          : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                          ? 'border-primary-soft-border bg-primary-soft text-primary-soft-foreground font-semibold'
+                          : 'border-border bg-card text-card-foreground hover:bg-muted'
                       }`}
                     >
                       <Icon size={15} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
@@ -1038,10 +1038,10 @@ export default function App() {
                         <span
                           className={`ml-auto h-1.5 w-1.5 shrink-0 rounded-full ${
                             realtimeStatus === 'live'
-                              ? 'bg-emerald-500'
+                              ? 'bg-income'
                               : realtimeStatus === 'error'
-                                ? 'bg-rose-500'
-                                : 'bg-blue-500'
+                                ? 'bg-expense'
+                                : 'bg-primary'
                           }`}
                         />
                       )}
@@ -1050,8 +1050,8 @@ export default function App() {
                 })}
               </div>
 
-              <div className="mt-3 border-t border-zinc-100 pt-3">
-                <p className="mb-1.5 text-[11px] font-medium text-zinc-400">Alat Usaha (Terpisah)</p>
+              <div className="mt-3 border-t border-border-subtle pt-3">
+                <p className="mb-1.5 text-[11px] font-medium text-subtle-foreground">Alat Usaha (Terpisah)</p>
                 <div className="grid grid-cols-1 gap-1.5">
                   {UTILITY_NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
@@ -1066,8 +1066,8 @@ export default function App() {
                         }}
                         className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition ${
                           active
-                            ? 'border-blue-200 bg-blue-50 text-blue-700 font-semibold'
-                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                            ? 'border-primary-soft-border bg-primary-soft text-primary-soft-foreground font-semibold'
+                            : 'border-border bg-card text-card-foreground hover:bg-muted'
                         }`}
                       >
                         <Icon size={15} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
@@ -1078,7 +1078,7 @@ export default function App() {
                 </div>
               </div>
 
-              <p className="mt-3 border-t border-zinc-100 pt-2.5 text-center text-[10px] font-medium text-zinc-400 tabular-nums">
+              <p className="mt-3 border-t border-border-subtle pt-2.5 text-center text-[10px] font-medium text-subtle-foreground tabular-nums">
                 DompetKu v{__APP_VERSION__}
               </p>
             </div>

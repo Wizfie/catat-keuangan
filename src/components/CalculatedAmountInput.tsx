@@ -51,7 +51,7 @@ const KEY_ROWS: Array<Array<{ label: string; value: string; kind?: 'op' | 'fn' |
 export function CalculatedAmountInput({
   expression,
   onChangeExpression,
-  accentClass = 'text-zinc-950',
+  accentClass = 'text-foreground',
   defaultOpenKeypad = true,
 }: CalculatedAmountInputProps) {
   const [showKeypad, setShowKeypad] = useState(defaultOpenKeypad);
@@ -83,9 +83,9 @@ export function CalculatedAmountInput({
   };
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3">
+    <div className="rounded-lg border border-border bg-muted/60 p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500">
+        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
           Nominal
           <InfoTooltip
             align="left"
@@ -95,7 +95,7 @@ export function CalculatedAmountInput({
         <button
           type="button"
           onClick={() => setShowKeypad((v) => !v)}
-          className="inline-flex h-6 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-900"
+          className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-card-foreground shadow-2xs transition hover:bg-muted hover:text-foreground"
         >
           <Calculator size={12} />
           {showKeypad ? 'Sembunyikan' : 'Keypad'}
@@ -103,7 +103,7 @@ export function CalculatedAmountInput({
       </div>
 
       <div className="mt-1.5 flex items-baseline gap-1.5">
-        <span className="text-base font-medium text-zinc-400">Rp</span>
+        <span className="text-base font-medium text-subtle-foreground">Rp</span>
         <input
           type="text"
           inputMode="text"
@@ -111,19 +111,19 @@ export function CalculatedAmountInput({
           onChange={(e) => onChangeExpression(parseExpressionFromDisplay(e.target.value, expression))}
           placeholder="0 atau 25k+15k×2"
           aria-label="Input nominal kalkulator"
-          className={`w-full bg-transparent text-2xl font-semibold tracking-tight outline-none tabular-nums placeholder:text-zinc-300 ${accentClass}`}
+          className={`w-full bg-transparent text-2xl font-semibold tracking-tight outline-none tabular-nums placeholder:text-subtle-foreground/70 ${accentClass}`}
         />
       </div>
 
       <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
         {evalResult.valid ? (
-          <span className="font-medium text-zinc-600 tabular-nums">
+          <span className="font-medium text-card-foreground tabular-nums">
             {evalResult.hasOperator ? `= ${formatIDR(evalResult.value)}` : formatIDR(evalResult.value)}
           </span>
         ) : expression.trim() ? (
-          <span className="text-rose-600">Ekspresi belum lengkap</span>
+          <span className="text-expense">Ekspresi belum lengkap</span>
         ) : (
-          <span className="text-[11px] text-zinc-400 tabular-nums">Rp 0</span>
+          <span className="text-[11px] text-subtle-foreground tabular-nums">Rp 0</span>
         )}
 
         <div className="flex gap-1">
@@ -135,7 +135,7 @@ export function CalculatedAmountInput({
                 const nextVal = (evalResult.valid ? evalResult.value : 0) + preset;
                 onChangeExpression(String(nextVal));
               }}
-              className="rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+              className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium text-card-foreground transition hover:border-primary-soft-border hover:bg-primary-soft hover:text-primary-soft-foreground"
             >
               +{preset / 1000}k
             </button>
@@ -144,16 +144,16 @@ export function CalculatedAmountInput({
       </div>
 
       {showKeypad && (
-        <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-zinc-200/80 pt-2.5">
+        <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-border/80 pt-2.5">
           {KEY_ROWS.flat().map((key) => {
             const cls =
               key.kind === 'eq'
-                ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+                ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover'
                 : key.kind === 'op'
-                  ? 'border-blue-200/80 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80'
+                  ? 'border-primary-soft-border/80 bg-primary-soft/70 text-primary-soft-foreground hover:bg-primary-soft'
                   : key.kind === 'fn'
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200/70'
-                    : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50';
+                    ? 'border-border bg-muted text-card-foreground hover:bg-muted/70'
+                    : 'border-border bg-card text-foreground hover:bg-muted/70';
 
             return (
               <button

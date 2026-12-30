@@ -155,10 +155,10 @@ export function CalendarHeatmapCard() {
   );
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+    <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <h2 className="text-sm font-semibold tracking-tight text-zinc-950">
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">
             Kalender Harian (Heatmap)
           </h2>
           <InfoTooltip
@@ -166,42 +166,42 @@ export function CalendarHeatmapCard() {
             text={`Gabungan pemasukan (+) dan pengeluaran (-) per tanggal pada periode ${formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}. Warna biru menandakan surplus harian, merah menandakan defisit harian. Klik tanggal untuk rincian transaksi.`}
           />
         </div>
-        <span className="text-[11px] text-zinc-500 tabular-nums">
+        <span className="text-[11px] text-muted-foreground tabular-nums">
           {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
         </span>
       </div>
 
       {/* Compact Stats Strip */}
       <div className="mb-3 grid grid-cols-3 gap-2">
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 px-2.5 py-1.5">
-          <p className="text-[10px] text-zinc-500">Hari Aktif</p>
-          <p className="text-xs font-semibold text-zinc-900 tabular-nums">
+        <div className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5">
+          <p className="text-[10px] text-muted-foreground">Hari Aktif</p>
+          <p className="text-xs font-semibold text-foreground tabular-nums">
             {activeDays} / {days.length}
           </p>
         </div>
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 px-2.5 py-1.5">
-          <p className="truncate text-[10px] text-zinc-500">
+        <div className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5">
+          <p className="truncate text-[10px] text-muted-foreground">
             Masuk Tertinggi
             {peakIncomeDay && (
-              <span className="ml-1 hidden text-zinc-400 sm:inline">
+              <span className="ml-1 hidden text-subtle-foreground sm:inline">
                 ({parseIsoLocal(peakIncomeDay.iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })})
               </span>
             )}
           </p>
-          <p className="truncate text-xs font-semibold text-blue-600 tabular-nums">
+          <p className="truncate text-xs font-semibold text-info tabular-nums">
             {peakIncomeDay ? formatCompactIDR(peakIncomeDay.value) : 'Rp 0'}
           </p>
         </div>
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 px-2.5 py-1.5">
-          <p className="truncate text-[10px] text-zinc-500">
+        <div className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5">
+          <p className="truncate text-[10px] text-muted-foreground">
             Keluar Tertinggi
             {peakExpenseDay && (
-              <span className="ml-1 hidden text-zinc-400 sm:inline">
+              <span className="ml-1 hidden text-subtle-foreground sm:inline">
                 ({parseIsoLocal(peakExpenseDay.iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })})
               </span>
             )}
           </p>
-          <p className="truncate text-xs font-semibold text-rose-600 tabular-nums">
+          <p className="truncate text-xs font-semibold text-expense tabular-nums">
             {peakExpenseDay ? formatCompactIDR(peakExpenseDay.value) : 'Rp 0'}
           </p>
         </div>
@@ -210,7 +210,7 @@ export function CalendarHeatmapCard() {
       {/* Weekday Labels */}
       <div className="mb-1 grid grid-cols-7 gap-1 text-center sm:gap-1.5">
         {WEEKDAYS.map((w) => (
-          <span key={w} className="text-[10px] font-medium text-zinc-400">
+          <span key={w} className="text-[10px] font-medium text-subtle-foreground">
             {w}
           </span>
         ))}
@@ -248,9 +248,9 @@ export function CalendarHeatmapCard() {
               title={`${formatDateID(day.iso)} — Masuk: ${formatIDR(day.income)} | Keluar: ${formatIDR(day.expense)}${day.txs.length > 0 ? ` (${day.txs.length} transaksi)` : ''}`}
               className={`flex min-h-[48px] flex-col items-start justify-between rounded-md border p-1 text-left transition sm:min-h-[58px] sm:rounded-lg sm:p-1.5 ${colorCls} ${
                 isSelected
-                  ? 'ring-2 ring-zinc-900 ring-offset-1'
+                  ? 'ring-2 ring-foreground ring-offset-1'
                   : isToday
-                    ? 'ring-2 ring-blue-500/80'
+                    ? 'ring-2 ring-primary/80'
                     : 'hover:opacity-90'
               }`}
             >
@@ -300,8 +300,8 @@ export function CalendarHeatmapCard() {
       </div>
 
       {/* Diverging Color Legend */}
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-zinc-500 sm:justify-end">
-        <span className="font-medium text-rose-600">Keluar</span>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-muted-foreground sm:justify-end">
+        <span className="font-medium text-expense">Keluar</span>
         <span className="heatmap-exp-4 h-3 w-3 rounded-[3px] border" />
         <span className="heatmap-exp-3 h-3 w-3 rounded-[3px] border" />
         <span className="heatmap-exp-2 h-3 w-3 rounded-[3px] border" />
@@ -311,24 +311,24 @@ export function CalendarHeatmapCard() {
         <span className="heatmap-inc-2 h-3 w-3 rounded-[3px] border" />
         <span className="heatmap-inc-3 h-3 w-3 rounded-[3px] border" />
         <span className="heatmap-inc-4 h-3 w-3 rounded-[3px] border" />
-        <span className="font-medium text-blue-600">Masuk</span>
+        <span className="font-medium text-info">Masuk</span>
       </div>
 
       {/* Selected Day Transactions */}
       {activeDayDetail && (
-        <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3">
-          <div className="mb-2 flex items-center justify-between gap-2 border-b border-zinc-200/70 pb-2">
+        <div className="mt-3 rounded-lg border border-border bg-muted/60 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/70 pb-2">
             <div>
-              <p className="text-xs font-semibold text-zinc-900">{formatDateID(activeDayDetail.iso)}</p>
-              <p className="text-[11px] text-zinc-500 tabular-nums">
-                Masuk <span className="font-medium text-blue-600">{formatIDR(activeDayDetail.income)}</span>
+              <p className="text-xs font-semibold text-foreground">{formatDateID(activeDayDetail.iso)}</p>
+              <p className="text-[11px] text-muted-foreground tabular-nums">
+                Masuk <span className="font-medium text-info">{formatIDR(activeDayDetail.income)}</span>
                 {' · '}
-                Keluar <span className="font-medium text-rose-600">{formatIDR(activeDayDetail.expense)}</span>
+                Keluar <span className="font-medium text-expense">{formatIDR(activeDayDetail.expense)}</span>
                 {' · '}
                 Selisih{' '}
                 <span
                   className={`font-semibold ${
-                    activeDayDetail.net >= 0 ? 'text-blue-600' : 'text-rose-600'
+                    activeDayDetail.net >= 0 ? 'text-info' : 'text-expense'
                   }`}
                 >
                   {activeDayDetail.net > 0 ? '+' : ''}
@@ -339,7 +339,7 @@ export function CalendarHeatmapCard() {
             <button
               type="button"
               onClick={() => setSelectedDate(null)}
-              className="rounded-sm p-1 text-zinc-400 hover:bg-zinc-200/60 hover:text-zinc-700"
+              className="rounded-sm p-1 text-subtle-foreground hover:bg-muted hover:text-card-foreground"
               aria-label="Tutup detail tanggal"
             >
               <X size={14} />
@@ -347,9 +347,9 @@ export function CalendarHeatmapCard() {
           </div>
 
           {activeDayDetail.txs.length === 0 ? (
-            <p className="py-2 text-center text-xs text-zinc-400">Tidak ada transaksi pada tanggal ini.</p>
+            <p className="py-2 text-center text-xs text-subtle-foreground">Tidak ada transaksi pada tanggal ini.</p>
           ) : (
-            <div className="divide-y divide-zinc-200/60">
+            <div className="divide-y divide-border-subtle">
               {activeDayDetail.txs.map((tx) => {
                 const cat = tx.categoryId ? catMap.get(tx.categoryId) : undefined;
                 const wallet = walletMap.get(tx.walletId);
@@ -367,10 +367,10 @@ export function CalendarHeatmapCard() {
                         size="xs"
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-medium text-zinc-900">
+                        <p className="truncate text-xs font-medium text-foreground">
                           {tx.note || tx.merchant || cat?.name || tx.type}
                         </p>
-                        <p className="truncate text-[10px] text-zinc-500">
+                        <p className="truncate text-[10px] text-muted-foreground">
                           {tx.time} · {wallet?.name ?? '-'}
                         </p>
                       </div>
@@ -378,10 +378,10 @@ export function CalendarHeatmapCard() {
                     <span
                       className={`shrink-0 text-xs font-semibold tabular-nums ${
                         tx.type === 'income'
-                          ? 'text-emerald-600'
+                          ? 'text-income'
                           : tx.type === 'expense'
-                            ? 'text-rose-600'
-                            : 'text-zinc-700'
+                            ? 'text-expense'
+                            : 'text-card-foreground'
                       }`}
                     >
                       {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}

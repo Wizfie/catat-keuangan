@@ -92,14 +92,14 @@ export function CategoriesView() {
   };
 
   const inputCls =
-    'h-9 rounded-md border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 shadow-2xs outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+    'h-9 rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground shadow-2xs outline-none focus:border-primary focus:ring-2 focus:ring-ring/15';
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-2xs">
+      <section className="rounded-xl border border-border bg-card p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-base font-semibold tracking-tight text-zinc-950">Kategori & Sub-Kategori</h2>
+            <h2 className="text-base font-semibold tracking-tight text-foreground">Kategori & Sub-Kategori</h2>
             <InfoTooltip
               align="left"
               text={
@@ -112,18 +112,18 @@ export function CategoriesView() {
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs transition hover:bg-blue-700"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-2xs transition hover:bg-primary-hover"
           >
             <Plus size={14} /> Kategori Baru
           </button>
         </div>
 
-        <div className="mt-4 inline-flex rounded-md bg-zinc-100 p-0.5 text-xs font-medium">
+        <div className="mt-4 inline-flex rounded-md bg-muted p-0.5 text-xs font-medium">
           <button
             type="button"
             onClick={() => setTab('expense')}
             className={`rounded-sm px-3.5 py-1.5 transition ${
-              tab === 'expense' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+              tab === 'expense' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
             }`}
           >
             Pengeluaran ({categories.filter((c) => c.type === 'expense').length})
@@ -132,7 +132,7 @@ export function CategoriesView() {
             type="button"
             onClick={() => setTab('income')}
             className={`rounded-sm px-3.5 py-1.5 transition ${
-              tab === 'income' ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-500'
+              tab === 'income' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
             }`}
           >
             Pemasukan ({categories.filter((c) => c.type === 'income').length})
@@ -141,14 +141,14 @@ export function CategoriesView() {
       </section>
 
       {showForm && (
-        <form onSubmit={handleSaveCategory} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between border-b border-zinc-100 pb-2">
-            <h3 className="text-sm font-semibold text-zinc-900">
+        <form onSubmit={handleSaveCategory} className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+            <h3 className="text-sm font-semibold text-foreground">
               {editingCatId
                 ? 'Edit Kategori'
                 : `Tambah Kategori ${tab === 'expense' ? 'Pengeluaran' : 'Pemasukan'}`}
             </h3>
-            <button type="button" onClick={() => setShowForm(false)} className="text-zinc-400 hover:text-zinc-700">
+            <button type="button" onClick={() => setShowForm(false)} className="text-subtle-foreground hover:text-foreground">
               <X size={15} />
             </button>
           </div>
@@ -191,14 +191,14 @@ export function CategoriesView() {
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`h-5 w-5 rounded-full ${color === c ? 'ring-2 ring-zinc-900 ring-offset-2' : ''}`}
+                  className={`h-5 w-5 rounded-full ${color === c ? 'ring-2 ring-foreground ring-offset-2 ring-offset-card' : ''}`}
                   style={{ backgroundColor: c }}
                 />
               ))}
             </div>
             <button
               type="submit"
-              className="ml-auto h-8 rounded-md bg-blue-600 px-4 text-xs font-medium text-white hover:bg-blue-700"
+              className="ml-auto h-8 rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
             >
               Simpan
             </button>
@@ -214,15 +214,15 @@ export function CategoriesView() {
             itemLabel={`Kategori ${cat.name}`}
             onEdit={() => openEdit(cat)}
             onDelete={() => deleteCategory(cat.id)}
-            className="border border-zinc-200 shadow-2xs"
+            className="border border-border shadow-2xs"
           >
-            <div className="group bg-white p-4">
+            <div className="group bg-card p-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <IconBadge name={cat.icon} color={cat.color} />
                   <div className="min-w-0">
-                    <h3 className="truncate text-sm font-semibold text-zinc-900">{cat.name}</h3>
-                    <p className="text-[11px] text-zinc-400">{cat.subCategories.length} sub-kategori</p>
+                    <h3 className="truncate text-sm font-semibold text-foreground">{cat.name}</h3>
+                    <p className="text-[11px] text-subtle-foreground">{cat.subCategories.length} sub-kategori</p>
                   </div>
                 </div>
                 {!isMobileLayout && (
@@ -230,7 +230,7 @@ export function CategoriesView() {
                     <button
                       type="button"
                       onClick={() => openEdit(cat)}
-                      className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                      className="rounded-md p-1.5 text-subtle-foreground hover:bg-muted hover:text-foreground"
                       aria-label={`Edit kategori ${cat.name}`}
                     >
                       <Pencil size={13} />
@@ -238,7 +238,7 @@ export function CategoriesView() {
                     <button
                       type="button"
                       onClick={() => deleteCategory(cat.id)}
-                      className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded-md p-1.5 text-subtle-foreground hover:bg-expense-soft hover:text-expense"
                       aria-label={`Hapus kategori ${cat.name}`}
                     >
                       <Trash2 size={13} />
@@ -261,18 +261,18 @@ export function CategoriesView() {
                           renameSubCategory(cat.id, sub.id, editingSub.value);
                           setEditingSub(null);
                         }}
-                        className="inline-flex items-center gap-1 rounded-md border border-blue-500 bg-blue-50/60 px-2 py-0.5"
+                        className="inline-flex items-center gap-1 rounded-md border border-primary bg-primary-soft/60 px-2 py-0.5"
                       >
                         <input
                           autoFocus
                           value={editingSub.value}
                           onChange={(e) => setEditingSub({ ...editingSub, value: e.target.value })}
-                          className="w-28 bg-transparent text-xs font-medium text-zinc-900 outline-none"
+                          className="w-28 bg-transparent text-xs font-medium text-foreground outline-none"
                         />
-                        <button type="submit" className="text-blue-600" aria-label="Simpan sub-kategori">
+                        <button type="submit" className="text-primary" aria-label="Simpan sub-kategori">
                           <Check size={12} />
                         </button>
-                        <button type="button" onClick={() => setEditingSub(null)} className="text-zinc-400">
+                        <button type="button" onClick={() => setEditingSub(null)} className="text-subtle-foreground">
                           <X size={12} />
                         </button>
                       </form>
@@ -282,7 +282,7 @@ export function CategoriesView() {
                   return (
                     <span
                       key={sub.id}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs font-medium text-zinc-700"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
                     >
                       <button
                         type="button"
@@ -291,7 +291,7 @@ export function CategoriesView() {
                           setEditingSub({ catId: cat.id, subId: sub.id, value: sub.name });
                         }}
                         title="Klik untuk ubah nama sub-kategori"
-                        className="hover:text-blue-600"
+                        className="hover:text-primary"
                       >
                         {sub.name}
                       </button>
@@ -301,7 +301,7 @@ export function CategoriesView() {
                           e.stopPropagation();
                           deleteSubCategory(cat.id, sub.id);
                         }}
-                        className="text-zinc-400 hover:text-rose-600"
+                        className="text-subtle-foreground hover:text-expense"
                         aria-label={`Hapus sub-kategori ${sub.name}`}
                       >
                         <X size={11} />
@@ -321,17 +321,17 @@ export function CategoriesView() {
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
-                className="mt-3 flex gap-1.5 border-t border-zinc-100 pt-3"
+                className="mt-3 flex gap-1.5 border-t border-border-subtle pt-3"
               >
                 <input
                   value={subInputs[cat.id] ?? ''}
                   onChange={(e) => setSubInputs((prev) => ({ ...prev, [cat.id]: e.target.value }))}
                   placeholder="Tambah sub-kategori..."
-                  className="h-8 flex-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs outline-none focus:border-blue-600"
+                  className="h-8 flex-1 rounded-md border border-input bg-card px-2.5 text-xs text-foreground outline-none focus:border-primary"
                 />
                 <button
                   type="submit"
-                  className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 shadow-2xs transition hover:border-blue-600 hover:bg-blue-600 hover:text-white"
+                  className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-2xs transition hover:border-primary hover:bg-primary hover:text-primary-foreground"
                 >
                   + Sub
                 </button>

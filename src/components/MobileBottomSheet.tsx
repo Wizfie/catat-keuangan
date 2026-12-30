@@ -115,11 +115,11 @@ export function MobileBottomSheet({ open, onClose, title, children }: MobileBott
           transform: dragY > 0 ? `translate3d(0, ${dragY}px, 0)` : undefined,
           transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
-        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border-t border-zinc-200 bg-white shadow-xl"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card shadow-xl"
       >
         {/* Pinned drag handle & header */}
         <div
-          className="shrink-0 touch-none select-none border-b border-zinc-100 bg-white px-4 pb-3 pt-2.5"
+          className="shrink-0 touch-none select-none border-b border-border-subtle bg-card px-4 pb-3 pt-2.5"
           onTouchStart={(e) => {
             const t = e.touches[0];
             if (t) beginTouch(t.clientX, t.clientY, true);
@@ -131,14 +131,14 @@ export function MobileBottomSheet({ open, onClose, title, children }: MobileBott
           onTouchEnd={endTouch}
           onTouchCancel={endTouch}
         >
-          <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-zinc-300/90" />
+          <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-input/90" />
           <div className="flex items-center justify-between gap-2">
-            <h2 className="truncate text-sm font-semibold text-zinc-950">{title}</h2>
+            <h2 className="truncate text-sm font-semibold text-foreground">{title}</h2>
             <button
               type="button"
               onClick={onClose}
               aria-label="Tutup"
-              className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+              className="rounded-md p-1 text-subtle-foreground transition hover:bg-muted hover:text-card-foreground"
             >
               <X size={16} />
             </button>

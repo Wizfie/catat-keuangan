@@ -6,6 +6,27 @@ File ini menyimpan ringkasan progres, keputusan penting, dan langkah berikutnya 
 
 ---
 
+## 2026-12-30 — Penerapan Semantic Color Tokens (Tahap 1–4)
+- **Status:** Selesai (test & build lulus; menunggu uji visual Light/Dark mode & commit Git)
+- **Perubahan (21 file · `1245 insertions(+), 1039 deletions(-)`):**
+  - **Fondasi Token & Tema (`src/index.css`):** mendefinisikan semantic color tokens untuk Light & Dark mode sehingga komponen dapat mengikuti tema tanpa prefix `dark:` maupun gradasi.
+  - **App Shell & Komponen Inti (10 file):** migrasi ke semantic color tokens di `src/App.tsx`, `AuthGate.tsx`, `CalculatedAmountInput.tsx`, `CalendarHeatmapCard.tsx`, `MobileBottomSheet.tsx`, `QuickEntryPanel.tsx`, `Select.tsx`, `SwipeableRow.tsx`, `SyncConflictModal.tsx`, dan `TransactionDetailCard.tsx`.
+  - **Views Utama (10 file):** migrasi ke semantic color tokens di `AnalyticsView.tsx`, `BudgetsView.tsx`, `BusinessReviewView.tsx`, `CategoriesView.tsx`, `DashboardView.tsx`, `ReceivablesView.tsx`, `RemindersView.tsx`, `ReportsView.tsx`, `TransactionsView.tsx`, dan `WalletsView.tsx`.
+- **Keputusan:**
+  - Mempertahankan atribut `data-preserve-theme="true"` pada area yang memang menjaga tampilan khusus (`ThermalPrintApp.tsx`, `TelegramSyncView.tsx`, `InfoTooltip.tsx`).
+  - Mempertahankan swatch preset warna pilihan user dan prop hex pada `<IconBadge>`.
+- **Verifikasi:**
+  - `npm test` (Vitest): **2 passed (2), 26 passed (26)** (`syncReconcile.test.ts` 5 tests, `finance.test.ts` 21 tests).
+  - `npm run build` (`tsc -b && vite build`): **sukses (exit code 0)**, 2111 modules transformed, tanpa error TypeScript/bundling.
+  - Pengecekan statis 21 file termigrasi: **0** penggunaan `bg-gradient-`, **0** prefix `dark:`.
+  - `data-preserve-theme="true"` terverifikasi utuh di `ThermalPrintApp.tsx` (baris 1985, 2198, 2497), `TelegramSyncView.tsx` (baris 591), dan `InfoTooltip.tsx` (baris 230).
+- **Next Steps:**
+  - Uji visual Light & Dark mode di browser/perangkat (mobile & desktop) untuk memastikan kontras dan konsistensi warna.
+  - Commit & push perubahan ke Git bila sudah sesuai.
+  - Opsional: **Tahap 5** untuk merapikan area `data-preserve-theme="true"` bila nantinya diperlukan.
+
+---
+
 ## 2026-12-29 — Merge Piutang Telegram, Detail Full-Screen & Alert Jatuh Tempo Otomatis
 - **Status:** Selesai (Edge Function `telegram-bot` sudah di-deploy ke **v27**; menunggu commit Git)
 - **Perubahan:**
