@@ -255,7 +255,7 @@ export function RemindersView() {
                     <div className="flex items-center gap-2">
                       <h3 className="truncate text-sm font-semibold text-foreground">{rem.title}</h3>
                       {doneThisMonth && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-medium text-income-foreground">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-medium text-income-soft-foreground">
                           <CheckCircle2 size={10} /> Selesai
                         </span>
                       )}

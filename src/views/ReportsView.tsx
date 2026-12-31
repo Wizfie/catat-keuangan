@@ -1,7 +1,6 @@
-import { CalendarClock, Download, FileSpreadsheet, FileText, Loader2, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { Download, FileSpreadsheet, FileText, Loader2, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
-import { Select } from '../components/Select';
 import { clearOfflineQueue } from '../services/offlineSyncQueue';
 import { clearRemoteUserData, pushStateToSupabase } from '../services/supabaseSync';
 import { useFinanceStore } from '../store/useFinanceStore';
@@ -22,7 +21,6 @@ export function ReportsView() {
     reminders,
     selectedMonth,
     monthCutoffDay,
-    setMonthCutoffDay,
     integration,
     authEmail,
     replaceAllData,
@@ -42,7 +40,7 @@ export function ReportsView() {
     setResetConfirmOpen(false);
     setStatus(
       authEmail
-        ? 'Data lokal direset kosong. Data lama di Supabase TIDAK ikut dihapus — matikan Auto-Sync Realtime agar tidak tertarik kembali.'
+        ? 'Data lokal direset kosong. Data lama di Supabase TIDAK ikut dihapus — karena Realtime Sync selalu aktif saat login, data cloud akan tertarik kembali bila tidak memakai Reset Lokal + Supabase.'
         : 'Data lokal direset kosong.'
     );
   };
@@ -82,16 +80,6 @@ export function ReportsView() {
       );
     }
   };
-
-  const cutoffOptions = useMemo(
-    () =>
-      Array.from({ length: 28 }, (_, i) => {
-        const d = i + 1;
-        const suffix = d === 1 ? ' (Awal bulan / kalender)' : d === 25 ? ' (Umum tanggal gajian)' : '';
-        return { value: String(d), label: `Tanggal ${d}${suffix}` };
-      }),
-    []
-  );
 
   const payload = {
     monthKey: selectedMonth,
@@ -240,58 +228,6 @@ export function ReportsView() {
       </section>
 
       <section className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <CalendarClock size={15} className="text-primary" />
-            <h3 className="text-sm font-semibold text-foreground">Pengaturan Cutoff Bulanan</h3>
-            <InfoTooltip
-              align="left"
-              text="Tentukan tanggal awal siklus bulanan (misal tanggal gajian 25). Periode Desember 2026 dengan cutoff 25 mencakup 25 Nov – 24 Des 2026."
-            />
-          </div>
-          <span className="rounded-md border border-primary-soft-border bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-soft-foreground">
-            {formatPeriodRangeLabel(selectedMonth, monthCutoffDay)}
-          </span>
-        </div>
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="sm:w-64">
-            <Select
-              value={String(monthCutoffDay)}
-              onChange={(v) => {
-                const day = Number(v);
-                setMonthCutoffDay(day);
-                setStatus(`Cutoff bulanan diubah ke tanggal ${day}.`);
-              }}
-              ariaLabel="Tanggal cutoff bulanan"
-              options={cutoffOptions}
-            />
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {[1, 15, 20, 25, 28].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  setMonthCutoffDay(d);
-                  setStatus(`Cutoff bulanan diubah ke tanggal ${d}.`);
-                }}
-                className={`h-8 rounded-md border px-2.5 text-xs font-medium transition ${
-                  monthCutoffDay === d
-                    ? 'border-primary bg-primary-soft text-primary-soft-foreground'
-                    : 'border-border bg-card text-foreground hover:bg-muted'
-                }`}
-              >
-                Tgl {d}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          Berlaku untuk ringkasan Beranda, Budget, Analitik, filter Riwayat Transaksi, dan Export laporan. Tersimpan otomatis di browser Anda.
-        </p>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-5 shadow-2xs space-y-3">
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-semibold text-foreground">Backup & Data Lokal</h3>
           <InfoTooltip
@@ -324,6 +260,10 @@ export function ReportsView() {
           <button
             type="button"
             onClick={() => {
+              const warningMsg = authEmail
+                ? 'Muat ulang data demo? Data lokal saat ini akan diganti dengan data demo dan dapat tersinkron ke Supabase saat Anda login. Lanjutkan?'
+                : 'Muat ulang data demo? Semua catatan lokal saat ini akan diganti dengan data demo. Pastikan sudah Backup JSON bila perlu.';
+              if (!window.confirm(warningMsg)) return;
               loadDemoData();
               setStatus('Data demo dimuat ulang.');
             }}
@@ -353,11 +293,11 @@ export function ReportsView() {
         </div>
 
         {resetConfirmOpen && authEmail && (
-          <div className="rounded-lg border border-expense-border bg-expense-soft/70 p-3.5 space-y-2.5 text-xs">
-            <div className="space-y-1 text-expense-foreground">
+          <div className="rounded-lg border border-expense-border bg-expense-soft p-3.5 space-y-2.5 text-xs">
+            <div className="space-y-1 text-expense-soft-foreground">
               <p className="font-semibold">Reset data kosong — pilih cakupan reset:</p>
               <p className="text-[11px] leading-relaxed">
-                Pastikan sudah <strong>Backup JSON</strong> terlebih dahulu. Karena tombol <strong>Push ke Supabase</strong> hanya menambah/update data (tidak menghapus baris lama), pilih <strong>Reset Lokal + Supabase</strong> agar data lama/demo tidak tertarik kembali saat Auto-Sync aktif.
+                Pastikan sudah <strong>Backup JSON</strong> terlebih dahulu. Karena tombol <strong>Push ke Supabase</strong> hanya menambah/update data (tidak menghapus baris lama), pilih <strong>Reset Lokal + Supabase</strong> agar data lama/demo tidak tertarik kembali saat Realtime Sync aktif.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -387,7 +327,7 @@ export function ReportsView() {
                 Batal
               </button>
             </div>
-            <p className="text-[10px] text-expense-foreground/80">
+            <p className="text-[10px] text-expense-soft-foreground">
               Reset Supabase tidak menghapus akun login maupun tautan bot Telegram.
             </p>
           </div>

@@ -111,7 +111,7 @@ export function CalculatedAmountInput({
           onChange={(e) => onChangeExpression(parseExpressionFromDisplay(e.target.value, expression))}
           placeholder="0 atau 25k+15k×2"
           aria-label="Input nominal kalkulator"
-          className={`w-full bg-transparent text-2xl font-semibold tracking-tight outline-none tabular-nums placeholder:text-subtle-foreground/70 ${accentClass}`}
+          className={`w-full bg-transparent text-2xl font-semibold tracking-tight outline-none tabular-nums placeholder:text-subtle-foreground ${accentClass}`}
         />
       </div>
 
@@ -144,16 +144,16 @@ export function CalculatedAmountInput({
       </div>
 
       {showKeypad && (
-        <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-border/80 pt-2.5">
+        <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-border pt-2.5">
           {KEY_ROWS.flat().map((key) => {
             const cls =
               key.kind === 'eq'
                 ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover'
                 : key.kind === 'op'
-                  ? 'border-primary-soft-border/80 bg-primary-soft/70 text-primary-soft-foreground hover:bg-primary-soft'
+                  ? 'border-primary-soft-border bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft-border/40'
                   : key.kind === 'fn'
-                    ? 'border-border bg-muted text-card-foreground hover:bg-muted/70'
-                    : 'border-border bg-card text-foreground hover:bg-muted/70';
+                    ? 'border-border bg-muted text-foreground hover:bg-border/60'
+                    : 'border-border bg-card text-foreground hover:bg-muted';
 
             return (
               <button

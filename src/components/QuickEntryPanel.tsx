@@ -333,7 +333,7 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
     'h-9 w-full rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground shadow-2xs outline-none transition focus:border-primary focus:ring-2 focus:ring-ring/15';
 
   return (
-    <form onSubmit={handleSubmit} className="min-w-0 max-w-full space-y-3 overflow-x-hidden">
+    <form onSubmit={handleSubmit} className="min-w-0 max-w-full space-y-3 overflow-x-clip">
       {/* Segmented Tabs (shadcn style) */}
       <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1">
         {(
@@ -405,8 +405,8 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         <div
           className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
             liveBudgetWarning.level === 'danger'
-              ? 'border-expense-border bg-expense-soft/70 text-expense'
-              : 'border-warning-border bg-warning-soft/70 text-warning'
+              ? 'border-expense-border bg-expense-soft text-expense-soft-foreground'
+              : 'border-warning-border bg-warning-soft text-warning-soft-foreground'
           }`}
         >
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
@@ -620,10 +620,10 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         <div
           className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
             feedback.kind === 'ok'
-              ? 'border-income-border bg-income-soft/70 text-income'
+              ? 'border-income-border bg-income-soft text-income-soft-foreground'
               : feedback.kind === 'warn'
-                ? 'border-warning-border bg-warning-soft/70 text-warning'
-                : 'border-expense-border bg-expense-soft/70 text-expense'
+                ? 'border-warning-border bg-warning-soft text-warning-soft-foreground'
+                : 'border-expense-border bg-expense-soft text-expense-soft-foreground'
           }`}
         >
           {feedback.kind === 'ok' ? (
@@ -637,12 +637,14 @@ export function QuickEntryPanel({ onSuccess, compact = false }: QuickEntryPanelP
         </div>
       )}
 
-      <button
-        type="submit"
-        className="h-10 w-full rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary-hover active:scale-[0.99]"
-      >
-        Simpan Transaksi {numericAmount > 0 ? `· ${formatIDR(numericAmount)}` : ''}
-      </button>
+      <div className="sticky bottom-0 z-10 -mx-1 border-t border-border-subtle bg-card/95 px-1 pb-1 pt-2.5 backdrop-blur-xs">
+        <button
+          type="submit"
+          className="h-10 w-full rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary-hover active:scale-[0.99]"
+        >
+          Simpan Transaksi {numericAmount > 0 ? `· ${formatIDR(numericAmount)}` : ''}
+        </button>
+      </div>
     </form>
   );
 }

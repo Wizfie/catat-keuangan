@@ -147,5 +147,6 @@ export type NavTab =
   | 'reminders'
   | 'reports'
   | 'telegram'
+  | 'receivables'
   | 'thermal'
   | 'business';

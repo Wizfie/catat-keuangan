@@ -94,7 +94,7 @@ export function TransactionDetailCard({ txId, onClose }: { txId: string; onClose
 
         <div className="flex items-center justify-between">
           <dt className="text-muted-foreground">Sumber</dt>
-          <dd className="inline-flex items-center gap-1 rounded-md border border-info-border bg-info-soft/70 px-2 py-0.5 text-[11px] font-medium text-info">
+          <dd className="inline-flex items-center gap-1 rounded-md border border-info-border bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info-soft-foreground">
             {tx.source === 'telegram' ? (
               <>
                 <Bot size={11} /> Telegram

@@ -7,7 +7,7 @@ import { Select, type SelectOption } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { computeBudgetStatuses } from '../utils/financeCalc';
-import { formatIDR, formatPeriodRangeLabel } from '../utils/format';
+import { formatIDR, formatPeriodRangeLabel, getPeriodRange, getTodayDateStr } from '../utils/format';
 
 export function BudgetsView({ embedded = false }: { embedded?: boolean }) {
   const {
@@ -82,6 +82,50 @@ export function BudgetsView({ embedded = false }: { embedded?: boolean }) {
   const warningCount = statuses.filter((s) => s.status === 'warning').length;
   const safeCount = statuses.filter((s) => s.status === 'safe').length;
 
+  const budgetOverview = useMemo(() => {
+    const allRule = statuses.filter((s) => s.budget.categoryId === 'ALL');
+    const parentCatIds = new Set(
+      statuses
+        .filter((s) => s.budget.categoryId !== 'ALL' && !s.budget.subCategoryId)
+        .map((s) => s.budget.categoryId)
+    );
+    const effective =
+      allRule.length > 0
+        ? allRule
+        : statuses.filter(
+            (s) => !s.budget.subCategoryId || !parentCatIds.has(s.budget.categoryId)
+          );
+    const totalLimit = effective.reduce((sum, s) => sum + s.budget.limit, 0);
+    const totalSpent = effective.reduce((sum, s) => sum + s.spent, 0);
+    const remaining = totalLimit - totalSpent;
+
+    const { start, end } = getPeriodRange(selectedMonth, monthCutoffDay);
+    const today = getTodayDateStr();
+    const parseUTC = (iso: string) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return Date.UTC(y, m - 1, d);
+    };
+    const dayMs = 86_400_000;
+    const isPast = today > end;
+    const isFuture = today < start;
+    const daysLeft = isPast
+      ? 0
+      : isFuture
+        ? Math.max(1, Math.round((parseUTC(end) - parseUTC(start)) / dayMs) + 1)
+        : Math.max(1, Math.round((parseUTC(end) - parseUTC(today)) / dayMs) + 1);
+    const safePerDay = remaining > 0 && daysLeft > 0 ? Math.floor(remaining / daysLeft) : 0;
+
+    return {
+      totalLimit,
+      totalSpent,
+      remaining,
+      daysLeft,
+      isPast,
+      isFuture,
+      safePerDay,
+    };
+  }, [statuses, selectedMonth, monthCutoffDay]);
+
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const numLimit = Math.round(Number(limit) || 0);
@@ -127,7 +171,53 @@ export function BudgetsView({ embedded = false }: { embedded?: boolean }) {
           </button>
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border-subtle pt-3 sm:mt-4 sm:gap-2.5 sm:pt-4">
+        {statuses.length > 0 && (
+          <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border-subtle pt-3 sm:mt-4 sm:grid-cols-3 sm:gap-2.5 sm:pt-4">
+            <div className="rounded-lg border border-border bg-muted/50 p-2.5 sm:p-3">
+              <p className="text-[10px] font-medium text-muted-foreground sm:text-[11px]">
+                Total Terpakai / Limit
+              </p>
+              <p className="mt-0.5 truncate text-sm font-semibold text-foreground tabular-nums">
+                {formatIDR(budgetOverview.totalSpent)}{' '}
+                <span className="text-xs font-normal text-muted-foreground">
+                  / {formatIDR(budgetOverview.totalLimit)}
+                </span>
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/50 p-2.5 sm:p-3">
+              <p className="text-[10px] font-medium text-muted-foreground sm:text-[11px]">
+                {budgetOverview.remaining >= 0 ? 'Sisa Total Budget' : 'Total Melampaui'}
+              </p>
+              <p
+                className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                  budgetOverview.remaining >= 0 ? 'text-income' : 'text-expense'
+                }`}
+              >
+                {budgetOverview.remaining >= 0
+                  ? formatIDR(budgetOverview.remaining)
+                  : `-${formatIDR(Math.abs(budgetOverview.remaining))}`}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/50 p-2.5 sm:p-3">
+              <p className="text-[10px] font-medium text-muted-foreground sm:text-[11px]">
+                {budgetOverview.isPast
+                  ? 'Periode Berakhir'
+                  : budgetOverview.isFuture
+                    ? `Total ${budgetOverview.daysLeft} Hari`
+                    : `Sisa ${budgetOverview.daysLeft} Hari · Jatah / Hari`}
+              </p>
+              <p className="mt-0.5 text-sm font-semibold text-primary tabular-nums">
+                {budgetOverview.isPast
+                  ? 'Arsip'
+                  : budgetOverview.remaining > 0
+                    ? `${formatIDR(budgetOverview.safePerDay)}/hari`
+                    : 'Rp 0/hari'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-2.5 grid grid-cols-3 gap-2 sm:gap-2.5">
           <div className="rounded-lg border border-border bg-muted/50 p-2.5 sm:p-3">
             <p className="text-[10px] font-medium text-muted-foreground sm:text-[11px]">Aman</p>
             <p className="mt-0.5 text-lg font-semibold text-income tabular-nums sm:text-xl">{safeCount}</p>
@@ -263,15 +353,15 @@ export function BudgetsView({ embedded = false }: { embedded?: boolean }) {
                       </h3>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1">
                         {item.status === 'exceeded' ? (
-                          <span className="inline-flex items-center gap-0.5 rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[9px] font-medium text-expense-foreground sm:text-[10px]">
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[9px] font-medium text-expense-soft-foreground sm:text-[10px]">
                             <ShieldAlert size={9} /> Lebih
                           </span>
                         ) : item.status === 'warning' ? (
-                          <span className="inline-flex items-center gap-0.5 rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[9px] font-medium text-warning-foreground sm:text-[10px]">
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[9px] font-medium text-warning-soft-foreground sm:text-[10px]">
                             <AlertTriangle size={9} /> Waspada
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[9px] font-medium text-income-foreground sm:text-[10px]">
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[9px] font-medium text-income-soft-foreground sm:text-[10px]">
                             <CheckCircle2 size={9} /> Aman
                           </span>
                         )}

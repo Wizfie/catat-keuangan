@@ -577,7 +577,7 @@ export function BusinessReviewView() {
             <span
               className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium ${
                 cloudInfo.connected
-                  ? 'border-income-border bg-income-soft text-income-foreground'
+                  ? 'border-income-border bg-income-soft text-income-soft-foreground'
                   : 'border-border bg-muted text-muted-foreground'
               }`}
             >
@@ -668,8 +668,8 @@ export function BusinessReviewView() {
           <div
             className={`mt-3 rounded-lg border px-3 py-2 text-xs font-medium ${
               feedback.ok
-                ? 'border-income-border bg-income-soft text-income-foreground'
-                : 'border-expense-border bg-expense-soft text-expense-foreground'
+                ? 'border-income-border bg-income-soft text-income-soft-foreground'
+                : 'border-expense-border bg-expense-soft text-expense-soft-foreground'
             }`}
           >
             {feedback.text}
@@ -792,8 +792,8 @@ export function BusinessReviewView() {
                   <span
                     className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                       calc.isComplete
-                        ? 'border-income-border bg-income-soft text-income-foreground'
-                        : 'border-warning-border bg-warning-soft text-warning-foreground'
+                        ? 'border-income-border bg-income-soft text-income-soft-foreground'
+                        : 'border-warning-border bg-warning-soft text-warning-soft-foreground'
                     }`}
                   >
                     {calc.isComplete ? 'Siap rekap' : 'Isi Total Uang'}
@@ -931,8 +931,8 @@ export function BusinessReviewView() {
                   <span
                     className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                       calc.readyToClose
-                        ? 'border-income-border bg-income-soft text-income-foreground'
-                        : 'border-warning-border bg-warning-soft text-warning-foreground'
+                        ? 'border-income-border bg-income-soft text-income-soft-foreground'
+                        : 'border-warning-border bg-warning-soft text-warning-soft-foreground'
                     }`}
                   >
                     {calc.readyToClose ? 'SIAP TUTUP' : 'CEK INPUT'}
@@ -995,7 +995,7 @@ export function BusinessReviewView() {
                       .map((ck) => (
                         <li
                           key={ck.id}
-                          className="flex items-start gap-1.5 rounded-md border border-warning-border bg-warning-soft/70 px-2.5 py-1.5 text-warning-foreground"
+                          className="flex items-start gap-1.5 rounded-md border border-warning-border bg-warning-soft px-2.5 py-1.5 text-warning-soft-foreground"
                         >
                           <AlertTriangle size={12} className="mt-0.5 shrink-0 text-warning" />
                           <span>{ck.actionHint}</span>

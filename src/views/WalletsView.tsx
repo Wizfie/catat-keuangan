@@ -4,14 +4,12 @@ import {
   CreditCard,
   Eye,
   EyeOff,
-  HandCoins,
   History,
   Loader2,
   Pencil,
   Plus,
   ReceiptText,
   RefreshCw,
-  ShieldAlert,
   Trash2,
   Wallet as WalletIcon,
   X,
@@ -23,10 +21,6 @@ import { InfoTooltip } from '../components/InfoTooltip';
 import { Select } from '../components/Select';
 import { SwipeableRow } from '../components/SwipeableRow';
 import {
-  computeReceivablesSummary,
-  loadReceivables,
-} from '../services/receivablesSync';
-import {
   clearWalletBalanceLogsForWalletFromCloud,
   deleteWalletBalanceLogFromCloud,
   loadWalletBalanceLogs,
@@ -37,10 +31,8 @@ import {
 } from '../services/walletBalanceLogSync';
 import { useFinanceStore } from '../store/useFinanceStore';
 import type { Transaction, Wallet, WalletKind, WalletSubType } from '../types/finance';
-import { computeBudgetStatuses, computeNetWorth } from '../utils/financeCalc';
+import { computeNetWorth } from '../utils/financeCalc';
 import { formatDateID, formatIDR, formatShortMonthLabel, isDateInPeriod } from '../utils/format';
-import { BudgetsView } from './BudgetsView';
-import { ReceivablesView } from './ReceivablesView';
 
 const SUBTYPES: Array<{ value: WalletSubType; label: string; kind: WalletKind; icon: string }> = [
   { value: 'cash', label: 'Tunai', kind: 'asset', icon: 'Banknote' },
@@ -55,49 +47,21 @@ const SUBTYPES: Array<{ value: WalletSubType; label: string; kind: WalletKind; i
 
 const COLORS = ['#2563eb', '#0284c7', '#3b82f6', '#6366f1', '#10b981', '#f97316', '#e11d48', '#8b5cf6'];
 
-export function WalletsView({
-  initialSection = 'wallets',
-}: {
-  initialSection?: 'wallets' | 'budgets' | 'receivables';
-}) {
+export function WalletsView() {
   const {
     wallets,
-    budgets,
     transactions,
     categories,
     selectedMonth,
     monthCutoffDay,
     isMobileLayout,
-    setActiveTab,
     setSelectedTransactionId,
     addWallet,
     updateWallet,
     deleteWallet,
   } = useFinanceStore();
-  const [section, setSection] = useState<'wallets' | 'budgets' | 'receivables'>(initialSection);
-  const [openReceivablesCount, setOpenReceivablesCount] = useState<number>(
-    () => computeReceivablesSummary(loadReceivables()).openCount
-  );
-  useEffect(() => {
-    setSection(initialSection);
-  }, [initialSection]);
-
-  useEffect(() => {
-    const refreshRcvCount = () => {
-      setOpenReceivablesCount(computeReceivablesSummary(loadReceivables()).openCount);
-    };
-    window.addEventListener('dompetku:receivables-synced', refreshRcvCount);
-    return () => window.removeEventListener('dompetku:receivables-synced', refreshRcvCount);
-  }, []);
 
   const nw = useMemo(() => computeNetWorth(wallets), [wallets]);
-  const alertBudgetCount = useMemo(
-    () =>
-      computeBudgetStatuses(budgets, transactions, categories, selectedMonth, monthCutoffDay).filter(
-        (b) => b.status === 'exceeded' || b.status === 'warning'
-      ).length,
-    [budgets, transactions, categories, selectedMonth, monthCutoffDay]
-  );
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -298,68 +262,6 @@ export function WalletsView({
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      {/* Sub-tab switch: Dompet | Budget | Piutang */}
-      <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-        <button
-          type="button"
-          onClick={() => {
-            setSection('wallets');
-            setActiveTab('wallets');
-          }}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
-            section === 'wallets'
-              ? 'bg-card text-foreground font-semibold shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <WalletIcon size={13} className="shrink-0" />
-          <span className="truncate">Dompet</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSection('budgets');
-            setActiveTab('budgets');
-          }}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
-            section === 'budgets'
-              ? 'bg-card text-foreground font-semibold shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <ShieldAlert size={13} className="shrink-0" />
-          <span className="truncate">Budget</span>
-          {alertBudgetCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-expense-strong px-1 text-[10px] font-semibold text-expense-foreground">
-              {alertBudgetCount}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('receivables')}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 transition sm:gap-1.5 ${
-            section === 'receivables'
-              ? 'bg-card text-foreground font-semibold shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <HandCoins size={13} className="shrink-0" />
-          <span className="truncate">Piutang</span>
-          {openReceivablesCount > 0 && (
-            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-              {openReceivablesCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {section === 'budgets' ? (
-        <BudgetsView embedded />
-      ) : section === 'receivables' ? (
-        <ReceivablesView onOpenCountChange={setOpenReceivablesCount} />
-      ) : (
-        <>
       <section className="rounded-xl border border-border bg-card p-4 shadow-2xs sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -821,7 +723,7 @@ export function WalletsView({
                           </span>
                         )}
                         {detailWallet.kind === 'liability' && detailWallet.dueDay && (
-                          <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-medium text-expense">
+                          <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-medium text-expense-soft-foreground">
                             Tempo Tgl {detailWallet.dueDay}
                           </span>
                         )}
@@ -1089,7 +991,7 @@ export function WalletsView({
                         <span
                           className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[10px] font-medium ${
                             logsCloudOk
-                              ? 'border-income-border bg-income-soft text-income'
+                              ? 'border-income-border bg-income-soft text-income-soft-foreground'
                               : 'border-border bg-muted text-muted-foreground'
                           }`}
                         >
@@ -1136,7 +1038,7 @@ export function WalletsView({
                                 <span
                                   className={`rounded border px-1.5 py-0.5 text-[9.5px] font-medium ${
                                     log.source === 'business_closing'
-                                      ? 'border-info-border bg-info-soft text-info'
+                                      ? 'border-info-border bg-info-soft text-info-soft-foreground'
                                       : 'border-border bg-card text-muted-foreground'
                                   }`}
                                 >
@@ -1211,8 +1113,6 @@ export function WalletsView({
           </div>
         );
       })()}
-        </>
-      )}
     </div>
   );
 }

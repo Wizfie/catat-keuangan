@@ -90,7 +90,7 @@ export function AnalyticsView() {
       slices.push({
         categoryId: '_cmp_income',
         name: 'Pemasukan',
-        color: 'var(--primary)',
+        color: 'var(--income)',
         amount: totalIncome,
         percent: incPct,
         subBreakdown: incomeBreakdown.map((c) => ({
@@ -421,7 +421,7 @@ export function AnalyticsView() {
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={cashflow} margin={{ top: 22, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
               <YAxis
                 tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}
@@ -463,12 +463,12 @@ export function AnalyticsView() {
                 }}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="income" name="Pemasukan" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={24}>
+              <Bar dataKey="income" name="Pemasukan" fill="var(--income)" radius={[4, 4, 0, 0]} maxBarSize={24}>
                 <LabelList
                   dataKey="income"
                   position="top"
                   formatter={(v: unknown) => shortChartVal(Number(v))}
-                  style={{ fontSize: 9, fontWeight: 600, fill: 'var(--primary)' }}
+                  style={{ fontSize: 9, fontWeight: 600, fill: 'var(--income)' }}
                 />
               </Bar>
               <Bar dataKey="expense" name="Pengeluaran" fill="var(--expense)" radius={[4, 4, 0, 0]} maxBarSize={24}>
@@ -495,7 +495,7 @@ export function AnalyticsView() {
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={netWorthHistory} margin={{ top: 24, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
               <YAxis
                 tickFormatter={(v) => formatCompactIDR(Number(v)).replace('Rp ', '')}

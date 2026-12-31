@@ -125,7 +125,7 @@ export function SyncConflictModal() {
         </div>
 
         {errorMsg && (
-          <div className="rounded-md border border-expense-border bg-expense-soft px-3 py-2 text-xs text-expense">
+          <div className="rounded-md border border-expense-border bg-expense-soft px-3 py-2 text-xs text-expense-soft-foreground">
             {errorMsg}
           </div>
         )}

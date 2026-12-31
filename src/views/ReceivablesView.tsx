@@ -594,7 +594,7 @@ export function ReceivablesView({
                 title={cloudOk ? 'Tersinkron ke Supabase' : 'Klik untuk sync dengan Supabase'}
                 className={`inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition ${
                   cloudOk
-                    ? 'border-income-border bg-income-soft text-income'
+                    ? 'border-income-border bg-income-soft text-income-soft-foreground'
                     : 'border-border bg-card text-muted-foreground hover:bg-muted'
                 }`}
               >
@@ -694,7 +694,7 @@ export function ReceivablesView({
           </div>
 
           {feedback && (
-            <p className="mt-3 rounded-md border border-income-border bg-income-soft px-3 py-1.5 text-[11px] font-medium text-income">
+            <p className="mt-3 rounded-md border border-income-border bg-income-soft px-3 py-1.5 text-[11px] font-medium text-income-soft-foreground">
               {feedback}
             </p>
           )}
@@ -750,7 +750,7 @@ export function ReceivablesView({
           </div>
 
           {feedback && (
-            <p className="mt-2.5 rounded-md border border-income-border bg-income-soft px-3 py-1.5 text-[11px] font-medium text-income">
+            <p className="mt-2.5 rounded-md border border-income-border bg-income-soft px-3 py-1.5 text-[11px] font-medium text-income-soft-foreground">
               {feedback}
             </p>
           )}
@@ -836,7 +836,7 @@ export function ReceivablesView({
 
           {/* Duplicate-name smart merge notice */}
           {duplicateCandidate && (
-            <div className="rounded-lg border border-warning-border bg-warning-soft p-2.5 text-[11px] text-warning space-y-1.5">
+            <div className="rounded-lg border border-warning-border bg-warning-soft p-2.5 text-[11px] text-warning-soft-foreground space-y-1.5">
               <p>
                 Catatan atas nama <strong>{duplicateCandidate.counterparty}</strong> sudah ada (
                 {duplicateCandidate.status === 'settled'
@@ -1038,22 +1038,22 @@ export function ReceivablesView({
                             <span
                               className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
                                 item.kind === 'business'
-                                  ? 'border-info-border bg-info-soft text-info'
+                                  ? 'border-info-border bg-info-soft text-info-soft-foreground'
                                   : 'border-border bg-muted text-muted-foreground'
                               }`}
                             >
                               {item.kind === 'business' ? 'Usaha' : 'Pribadi'}
                             </span>
                             {item.status === 'settled' ? (
-                              <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-semibold text-income">
+                              <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-semibold text-income-soft-foreground">
                                 <CheckCircle2 size={10} /> Lunas
                               </span>
                             ) : overdue ? (
-                              <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-semibold text-expense">
+                              <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-semibold text-expense-soft-foreground">
                                 Lewat {Math.abs(dueDelta ?? 0)} hr
                               </span>
                             ) : item.status === 'partial' ? (
-                              <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                              <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-soft-foreground">
                                 Sebagian
                               </span>
                             ) : null}
@@ -1214,26 +1214,26 @@ export function ReceivablesView({
                     <span
                       className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
                         detailItem.kind === 'business'
-                          ? 'border-info-border bg-info-soft text-info'
+                          ? 'border-info-border bg-info-soft text-info-soft-foreground'
                           : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >
                       {detailItem.kind === 'business' ? 'Usaha' : 'Pribadi'}
                     </span>
                     {detailItem.status === 'settled' ? (
-                      <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-semibold text-income">
+                      <span className="inline-flex items-center gap-0.5 rounded-md border border-income-border bg-income-soft px-1.5 py-0.5 text-[10px] font-semibold text-income-soft-foreground">
                         <CheckCircle2 size={10} /> Lunas
                       </span>
                     ) : overdue ? (
-                      <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-semibold text-expense">
+                      <span className="rounded-md border border-expense-border bg-expense-soft px-1.5 py-0.5 text-[10px] font-semibold text-expense-soft-foreground">
                         Lewat {Math.abs(dueDelta ?? 0)} hr
                       </span>
                     ) : isDueToday ? (
-                      <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                      <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning-soft-foreground">
                         Jatuh tempo hari ini
                       </span>
                     ) : detailItem.status === 'partial' ? (
-                      <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                      <span className="rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-soft-foreground">
                         Sebagian
                       </span>
                     ) : null}
@@ -1265,8 +1265,8 @@ export function ReceivablesView({
                     role="alert"
                     className={`flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
                       overdue
-                        ? 'border-expense-border bg-expense-soft text-expense'
-                        : 'border-warning-border bg-warning-soft text-warning'
+                        ? 'border-expense-border bg-expense-soft text-expense-soft-foreground'
+                        : 'border-warning-border bg-warning-soft text-warning-soft-foreground'
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
@@ -1280,7 +1280,7 @@ export function ReceivablesView({
                             ? `Piutang melewati jatuh tempo ${Math.abs(dueDelta ?? 0)} hari`
                             : 'Jatuh tempo hari ini!'}
                         </p>
-                        <p className="mt-0.5 text-[11px] opacity-90">
+                        <p className="mt-0.5 text-[11px]">
                           {detailItem.dueDate ? `Tempo ${formatDateID(detailItem.dueDate)} · ` : ''}
                           Sisa tagihan <span className="font-semibold tabular-nums">{formatIDR(remaining)}</span>.
                           Kirim pengingat ke Telegram untuk menindaklanjuti.
@@ -1308,7 +1308,7 @@ export function ReceivablesView({
                 )}
 
                 {feedback && (
-                  <p className="rounded-lg border border-income-border bg-income-soft px-3 py-2 text-xs font-medium text-income">
+                  <p className="rounded-lg border border-income-border bg-income-soft px-3 py-2 text-xs font-medium text-income-soft-foreground">
                     {feedback}
                   </p>
                 )}
@@ -1406,7 +1406,7 @@ export function ReceivablesView({
                     onClick={() => (isAddingDebt ? setAddingDebtId(null) : openAddDebtDialog(detailItem))}
                     className={`inline-flex h-9 items-center gap-1 rounded-md border px-3.5 text-xs font-medium transition ${
                       isAddingDebt
-                        ? 'border-warning-border bg-warning-soft text-warning'
+                        ? 'border-warning-border bg-warning-soft text-warning-soft-foreground'
                         : 'border-border bg-card text-card-foreground hover:bg-muted'
                     }`}
                   >

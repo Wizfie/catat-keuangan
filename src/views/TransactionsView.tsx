@@ -11,6 +11,7 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { IconBadge } from '../components/IconBadge';
@@ -39,6 +40,21 @@ export function TransactionsView() {
   const [walletFilter, setWalletFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'web' | 'telegram' | 'receipt'>('all');
   const [showAllMonths, setShowAllMonths] = useState(false);
+
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    typeFilter !== 'all' ||
+    walletFilter !== 'all' ||
+    sourceFilter !== 'all' ||
+    showAllMonths;
+
+  const resetFilters = () => {
+    setQuery('');
+    setTypeFilter('all');
+    setWalletFilter('all');
+    setSourceFilter('all');
+    setShowAllMonths(false);
+  };
 
   const walletMap = useMemo(() => new Map(wallets.map((w) => [w.id, w])), [wallets]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -191,20 +207,35 @@ export function TransactionsView() {
             options={sourceOptions}
             ariaLabel="Filter sumber transaksi"
           />
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition hover:border-expense-border hover:bg-expense-soft hover:text-expense-soft-foreground"
+            >
+              <X size={13} /> Reset
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-border-subtle bg-muted/70 px-3 py-2 text-xs text-muted-foreground">
-          <span>
-            Masuk: <strong className="text-income tabular-nums">{formatIDR(totals.inc)}</strong>
-          </span>
-          <span>
-            Keluar: <strong className="text-expense tabular-nums">{formatIDR(totals.exp)}</strong>
-          </span>
-          <span>
-            Selisih:{' '}
-            <strong className={`tabular-nums ${totals.inc - totals.exp >= 0 ? 'text-primary' : 'text-expense'}`}>
-              {formatIDR(totals.inc - totals.exp, true)}
-            </strong>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-muted/70 px-3 py-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              Masuk: <strong className="text-income tabular-nums">{formatIDR(totals.inc)}</strong>
+            </span>
+            <span>
+              Keluar: <strong className="text-expense tabular-nums">{formatIDR(totals.exp)}</strong>
+            </span>
+          </div>
+          <span
+            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+              totals.inc - totals.exp >= 0
+                ? 'border-income-border bg-income-soft text-income-soft-foreground'
+                : 'border-expense-border bg-expense-soft text-expense-soft-foreground'
+            }`}
+          >
+            Selisih {formatIDR(totals.inc - totals.exp, true)}
           </span>
         </div>
       </div>

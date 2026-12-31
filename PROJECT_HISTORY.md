@@ -6,6 +6,69 @@ File ini menyimpan ringkasan progres, keputusan penting, dan langkah berikutnya 
 
 ---
 
+## 2026-12-31 — Perbaikan UI/UX Prioritas 3 (`tsk-88aacd82cb`)
+- **Status:** Selesai (`tsc`, `npm test`, `npm run build` diverifikasi)
+- **Jaminan Integritas Data:** murni lapisan UI/navigasi; data, skema Supabase, RLS, sync, edge functions, `ThermalPrintApp.tsx`, dan entry build `thermal.html` tidak diubah/dihapus.
+- **Perubahan (3 file):**
+  - **`src/views/TelegramSyncView.tsx`:** memisahkan area harian (**Cloud Sync & Akun** + **Pengaturan Cutoff Bulanan**) dari informasi teknis dengan membungkus AI Baca Struk secrets, env frontend, UUID/tautan Bot Telegram, dan preview iOS Widget ke accordion **`Detail Teknis / Setup`** (tertutup default, semua tombol salin/toggle tetap aktif saat dibuka).
+  - **`src/App.tsx`:** memisahkan menu `Cetak Struk Thermal` (sidebar desktop & drawer menu mobile) sebagai tautan eksternal `<a href="${import.meta.env.BASE_URL}thermal.html" target="_blank" rel="noopener noreferrer">` dengan ikon `ExternalLink` (menghormati Vite `base: './'`).
+  - **`src/views/DashboardView.tsx`:** mengganti area bar chart kosong pada `Pengeluaran Minggu Ini` (`Rp 0`) dengan strip ringkas 1 baris ber-border dashed semantic (`Belum ada pengeluaran minggu ini` + rentang tanggal); chart penuh tetap tampil saat total `> 0`.
+- **Next Steps:**
+  - Cek visual akhir Desktop & Mobile (Light & Dark Mode) di browser (`localhost:5173`), lalu commit ke Git bila sudah sesuai.
+
+---
+
+## 2026-12-31 — Perbaikan Struktur & UI/UX Prioritas 2 (Desktop & Mobile — Data Aman)
+- **Status:** Selesai (`tsc`, `npm test`, `npm run build` diverifikasi)
+- **Jaminan Integritas Data:** tidak ada perubahan pada skema Supabase, RLS, `localStorage`, store Zustand, maupun logika sinkronisasi.
+- **Perubahan (8 file):**
+  - **`src/views/DashboardView.tsx` (Desktop):** menghapus 4 kartu shortcut duplikat di bagian bawah Beranda (sudah ada di sidebar sticky).
+  - **`src/App.tsx` (Desktop & Mobile):** menyederhanakan panel kanan `Detail & Alert` (menghapus duplikat `Ringkasan Net Worth`, `Monitor Budget` hanya menampilkan item `warning`/`exceeded` + pesan aman bila seluruh budget aman), memisahkan route `wallets` → `<WalletsView />`, `budgets` → `<BudgetsView />`, menambahkan `receivables` (`Piutang`) ke `UTILITY_NAV_ITEMS` (`Alat Usaha`) dalam mode lebar penuh desktop, serta mengizinkan deep-link ke `UTILITY_NAV_ITEMS`.
+  - **`src/types/finance.ts` & `src/views/WalletsView.tsx` (Desktop & Mobile):** menambahkan `'receivables'` ke `NavTab` dan menghapus bar 3 sub-tab ganda (`Dompet | Budget | Piutang`) di `WalletsView`.
+  - **`src/views/ReportsView.tsx` → `src/views/TelegramSyncView.tsx` (Desktop & Mobile):** memindahkan `Pengaturan Cutoff Bulanan` dari `Export Report` ke halaman `Bot Telegram & Sync`.
+  - **`src/views/BudgetsView.tsx` (Desktop & Mobile):** menambahkan strip ringkasan **Total Terpakai / Limit**, **Sisa / Lebih Total Budget**, serta **Sisa Hari Periode & jatah aman/hari** (menghindari double-count bila ada aturan `ALL` atau parent+sub kategori).
+  - **`src/views/TransactionsView.tsx` (Desktop & Mobile):** menampilkan `Selisih` sebagai pill semantik tegas (`income-soft`/`expense-soft`) dan menambahkan tombol `Reset` filter yang muncul saat ada filter aktif.
+- **Next Steps:**
+  - Cek visual di mode Desktop (`≥1024px`) dan Mobile (`<1024px`) di browser (`localhost:5173`), lalu putuskan apakah ingin lanjut ke **Prioritas 3** (accordion teknis `TelegramSyncView`, empty state ringkas `Pengeluaran Minggu Ini` saat Rp 0, tautan eksternal `/thermal.html`).
+
+---
+
+## 2026-12-31 — Perbaikan UI/UX Prioritas 1 (Pure UI — Data Tidak Tersentuh)
+- **Status:** Selesai (`tsc`, `npm test`, `npm run build` lulus; menunggu uji visual & keputusan Prioritas 2)
+- **Jaminan Integritas Data:** hanya lapisan presentasi (warna, teks label, `window.confirm`, CSS sticky). Tidak ada perubahan pada store Zustand, `localStorage`, skema Supabase, RLS, maupun logika sinkronisasi.
+- **Perubahan (4 file):**
+  - **`src/views/DashboardView.tsx`:** warna dinamis `Kesehatan Utang` (`<=30%` `text-income`, `<=50%` `text-warning`, `>50%` `text-expense`) dan menampilkan selisih nominal **Lebih Rp X** / **Sisa Rp Y** pada alert cards budget.
+  - **`src/views/AnalyticsView.tsx`:** menyelaraskan warna `Pemasukan` (pie perbandingan & bar cashflow + label atas) ke `var(--income)` agar konsisten dengan seluruh halaman lain; `Net Worth` tetap `var(--primary)`.
+  - **`src/views/ReportsView.tsx`:** memperbarui copy usang `"matikan Auto-Sync Realtime"` / `"saat Auto-Sync aktif"` menjadi keterangan `Realtime Sync` yang selalu aktif saat login, serta menambahkan konfirmasi `window.confirm` pada tombol `Muat Demo`.
+  - **`src/components/QuickEntryPanel.tsx`:** mengganti `overflow-x-hidden` ke `overflow-x-clip` dan membungkus tombol `Simpan Transaksi` dalam container `sticky bottom-0` (`bg-card/95 backdrop-blur-xs`) agar tetap terlihat tanpa scroll berlebih di desktop maupun `MobileBottomSheet`.
+- **Verifikasi:**
+  - `npx tsc --noEmit -p tsconfig.app.json`: exit code 0.
+  - `npm test`: **2 passed (2), 26 passed (26)**.
+  - `npm run build`: **sukses (exit code 0)**.
+- **Next Steps:**
+  - Cek visual di browser (`localhost:5173`), lalu putuskan apakah ingin lanjut ke **Prioritas 2** (deduplikasi shortcut Dashboard, panel kanan `Detail & Alert`, tab `Budget`/`Piutang`, pemindahan `Cutoff Bulanan`, `Reset Filter` Transaksi, dan total Rp di `BudgetsView`).
+
+---
+
+## 2026-12-31 — Perbaikan Kontras Semantic Color Tokens (Light & Dark Mode)
+- **Status:** Selesai (`tsc`, `npm test`, `npm run build` lulus; menunggu cek visual akhir di browser & commit Git)
+- **Akar Masalah (dari commit `2e392b7`):**
+  - Token `*-foreground` (`expense`, `warning`, `income`, `info`) dipakai ganda sebagai teks di atas pill/tombol solid (`bg-expense-strong`, `bg-warning`, `bg-income-strong`) sekaligus di atas surface tinted (`bg-*-soft`), menghasilkan kontras 1.16:1–2.23:1.
+  - `--muted-foreground` (`#71717a`) dan `--subtle-foreground` (`#a1a1aa` light / `#71717a` dark) terlalu pucat (2.33:1–4.40:1); `--income` (`#10b981`) di atas putih hanya 2.54:1; `text-primary` (`#2563eb`) di dark card hanya 3.65:1.
+  - Border (`--border`, `--border-subtle`, `--primary-soft-border`) dan operator kalkulator (`bg-primary-soft/70`, `border-primary-soft-border/80`) terlalu tipis/samar.
+- **Perubahan (15 file):**
+  - **`src/index.css`:** menambahkan `--color-*-soft-foreground` di `@theme inline` & `:root`/`html.dark`, menjadikan `*-foreground` high-contrast untuk surface solid (putih `#ffffff` di light & `#be123c`/`#047857`, serta `#09090b` pada `#fbbf24`/`#60a5fa` di dark), mempertegas neutral hierarchy (`--muted-foreground`: `#52525b` / `#b0b0b8`; `--subtle-foreground`: `#686872` / `#8c8c96`), border (`--border`: `#d4d4d8` / `#323238`; `--border-subtle`: `#e4e4e7` / `#27272a`; `--input`: `#d4d4d8` / `#3f3f46`), semantic light colors (`--income: #047857`, `--expense: #be123c`, `--warning: #b45309`, `--info: #1d4ed8`), serta mapping `html.dark .text-primary` ke `var(--info)` (`#60a5fa`).
+  - **Komponen & Views (14 file):** `App.tsx`, `DashboardView.tsx`, `BudgetsView.tsx`, `BusinessReviewView.tsx`, `ReceivablesView.tsx`, `RemindersView.tsx`, `ReportsView.tsx`, `WalletsView.tsx`, `AnalyticsView.tsx`, `CalculatedAmountInput.tsx`, `QuickEntryPanel.tsx`, `AuthGate.tsx`, `SyncConflictModal.tsx`, dan `TransactionDetailCard.tsx` — mengganti teks di surface soft menjadi `text-*-soft-foreground`, menghapus `opacity-*` yang menurunkan kontras teks/operator kalkulator, serta mempertegas `<CartesianGrid>` ke `var(--border)`.
+- **Verifikasi:**
+  - Audit rasio kontras hex (WCAG 2.1): seluruh pasangan teks Light & Dark kini **>= 4.84:1 (AA) hingga 13.53:1 (AAA)** (contoh: `expense-fg/expense-strong` 1.34:1 → 6.29:1, `warning-fg/warning` 2.23:1 → 5.02:1 light / 11.92:1 dark, `subtle-fg/card` 2.56:1 → 5.51:1 light / 5.66:1 dark).
+  - `npx tsc --noEmit -p tsconfig.app.json`: exit code 0.
+  - `npm test`: **2 passed (2), 26 passed (26)**.
+  - `npm run build`: **sukses (exit code 0)**.
+- **Next Steps:**
+  - Uji visual Light & Dark mode di browser (`localhost:5173`) lalu commit & push ke Git bila sudah sesuai.
+
+---
+
 ## 2026-12-30 — Penerapan Semantic Color Tokens (Tahap 1–4)
 - **Status:** Selesai (test & build lulus; menunggu uji visual Light/Dark mode & commit Git)
 - **Perubahan (21 file · `1245 insertions(+), 1039 deletions(-)`):**

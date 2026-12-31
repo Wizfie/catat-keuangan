@@ -7,7 +7,9 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FileDown,
+  HandCoins,
   LayoutDashboard,
   ListOrdered,
   Menu,
@@ -44,9 +46,11 @@ import {
   shiftMonth,
 } from './utils/format';
 import { AnalyticsView } from './views/AnalyticsView';
+import { BudgetsView } from './views/BudgetsView';
 import { BusinessReviewView } from './views/BusinessReviewView';
 import { CategoriesView } from './views/CategoriesView';
 import { DashboardView } from './views/DashboardView';
+import { ReceivablesView } from './views/ReceivablesView';
 import { RemindersView } from './views/RemindersView';
 import { ThermalPrintApp } from './apps/ThermalPrintApp';
 import { ReportsView } from './views/ReportsView';
@@ -67,6 +71,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; shortLabel: string; icon: ty
 ];
 
 const UTILITY_NAV_ITEMS: Array<{ id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
+  { id: 'receivables', label: 'Piutang', shortLabel: 'Piutang', icon: HandCoins },
   { id: 'business', label: 'Rekap Usaha', shortLabel: 'Rekap Usaha', icon: BriefcaseBusiness },
   { id: 'thermal', label: 'Cetak Struk Thermal', shortLabel: 'Cetak Struk', icon: Printer },
 ];
@@ -145,7 +150,7 @@ export default function App() {
     const action = params.get('action');
     const tab = params.get('tab') as NavTab | null;
 
-    if (tab && NAV_ITEMS.some((n) => n.id === tab)) {
+    if (tab && [...NAV_ITEMS, ...UTILITY_NAV_ITEMS].some((n) => n.id === tab)) {
       setActiveTab(tab);
     }
 
@@ -301,9 +306,11 @@ export default function App() {
       case 'transactions':
         return <TransactionsView />;
       case 'wallets':
-        return <WalletsView initialSection="wallets" />;
+        return <WalletsView />;
       case 'budgets':
-        return <WalletsView initialSection="budgets" />;
+        return <BudgetsView />;
+      case 'receivables':
+        return <ReceivablesView />;
       case 'analytics':
         return <AnalyticsView />;
       case 'categories':
@@ -321,7 +328,9 @@ export default function App() {
     }
   };
 
-  const isThermalMode = activeTab === 'thermal' || activeTab === 'business';
+  const isThermalMode =
+    activeTab === 'thermal' || activeTab === 'business' || activeTab === 'receivables';
+  const thermalHref = `${import.meta.env.BASE_URL}thermal.html`;
   const isOfflineAuthenticatedDevice =
     typeof navigator !== 'undefined' &&
     navigator.onLine === false &&
@@ -514,11 +523,11 @@ export default function App() {
                       : 'hidden sm:inline-flex'
                   } h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
                     !authEmail || pendingSyncConflict
-                      ? 'border-warning-border bg-warning-soft text-warning hover:opacity-90'
+                      ? 'border-warning-border bg-warning-soft text-warning-soft-foreground hover:opacity-90'
                       : realtimeStatus === 'live'
-                        ? 'border-income-border bg-income-soft text-income'
+                        ? 'border-income-border bg-income-soft text-income-soft-foreground'
                         : realtimeStatus === 'error'
-                          ? 'border-expense-border bg-expense-soft text-expense'
+                          ? 'border-expense-border bg-expense-soft text-expense-soft-foreground'
                           : 'border-border bg-card text-muted-foreground'
                   }`}
                 >
@@ -603,18 +612,18 @@ export default function App() {
                             key={al.id}
                             className={`flex items-start justify-between gap-2 rounded-lg border p-2.5 text-xs ${
                               al.severity === 'danger'
-                                ? 'border-expense-border bg-expense-soft/60 text-expense'
-                                : 'border-warning-border bg-warning-soft/60 text-warning'
+                                ? 'border-expense-border bg-expense-soft text-expense-soft-foreground'
+                                : 'border-warning-border bg-warning-soft text-warning-soft-foreground'
                             }`}
                           >
                             <div className="min-w-0">
                               <p className="font-semibold">{al.title}</p>
-                              <p className="mt-0.5 text-[11px] opacity-85">{al.message}</p>
+                              <p className="mt-0.5 text-[11px]">{al.message}</p>
                             </div>
                             <button
                               type="button"
                               onClick={() => dismissAlert(al.id)}
-                              className="shrink-0 opacity-60 hover:opacity-100"
+                              className="shrink-0 opacity-75 hover:opacity-100"
                             >
                               <X size={13} />
                             </button>
@@ -649,8 +658,8 @@ export default function App() {
 
         {/* Unauthenticated Local-Mode Notice (prevents Cloudflare OTP vs Supabase Auth confusion) */}
         {hasSupabaseConfig && !authEmail && !dismissedLoginBanner && activeTab !== 'telegram' && (
-          <div className="border-b border-warning-border bg-warning-soft/70">
-            <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-2 text-xs text-warning sm:px-5">
+          <div className="border-b border-warning-border bg-warning-soft">
+            <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-2 text-xs text-warning-soft-foreground sm:px-5">
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle size={14} className="shrink-0 text-warning" />
                 <span className="truncate">
@@ -668,7 +677,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDismissedLoginBanner(true)}
-                  className="rounded-md p-1 text-warning/70 hover:bg-warning-soft hover:text-warning"
+                  className="rounded-md p-1 text-warning-soft-foreground hover:bg-warning-border/40"
                   aria-label="Tutup pemberitahuan"
                 >
                   <X size={13} />
@@ -715,6 +724,21 @@ export default function App() {
                   <p className="px-2.5 pb-1.5 text-[11px] font-medium text-subtle-foreground">Alat Usaha</p>
                   {UTILITY_NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
+                    if (item.id === 'thermal') {
+                      return (
+                        <a
+                          key={item.id}
+                          href={thermalHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                        >
+                          <Icon size={15} strokeWidth={1.8} className="shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                          <ExternalLink size={12} className="ml-auto shrink-0 text-subtle-foreground" aria-hidden="true" />
+                        </a>
+                      );
+                    }
                     const active = activeTab === item.id;
                     return (
                       <button
@@ -794,67 +818,73 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Compact Net Worth */}
-                    <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-1.5">
-                      <p className="text-[11px] font-medium text-muted-foreground">Ringkasan Net Worth</p>
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Total Aset</span>
-                        <span className="font-medium text-income tabular-nums">{formatIDR(nw.totalAssets)}</span>
-                      </div>
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Total Liabilitas</span>
-                        <span className="font-medium text-expense tabular-nums">-{formatIDR(nw.totalLiabilities)}</span>
-                      </div>
-                      <div className="flex justify-between border-t border-border pt-1.5 text-xs font-semibold">
-                        <span className="text-foreground">Net Worth</span>
-                        <span className="text-primary tabular-nums">{formatIDR(nw.netWorth)}</span>
-                      </div>
-                    </div>
-
-                    {/* Budget Monitor */}
+                    {/* Budget Alerts Monitor (shows only warning/exceeded items) */}
                     <div className="space-y-2">
-                      <p className="text-[11px] font-medium text-muted-foreground">Monitor Budget</p>
-                      {budgetStatuses.map((b) => (
-                        <div key={b.budget.id} className="rounded-lg border border-border p-2.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-medium text-foreground">
-                              {b.categoryName}
-                              {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
-                            </span>
-                            <span
-                              className={`shrink-0 font-semibold tabular-nums ${
-                                b.status === 'exceeded'
-                                  ? 'text-expense'
-                                  : b.status === 'warning'
-                                    ? 'text-warning'
-                                    : 'text-income'
-                              }`}
-                            >
-                              {b.percent}%
-                            </span>
-                          </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className={`h-full rounded-full ${
-                                b.status === 'exceeded'
-                                  ? 'bg-expense-strong'
-                                  : b.status === 'warning'
-                                    ? 'bg-warning'
-                                    : 'bg-primary'
-                              }`}
-                              style={{ width: `${Math.min(100, b.percent)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                      <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-medium text-muted-foreground">Monitor Budget</p>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('budgets')}
+                          className="text-[11px] font-medium text-primary hover:underline"
+                        >
+                          Semua ({budgetStatuses.length})
+                        </button>
+                      </div>
+                      {(() => {
+                        const alertBudgets = budgetStatuses.filter((b) => b.status !== 'safe');
+                        if (budgetStatuses.length === 0) {
+                          return (
+                            <p className="rounded-lg border border-dashed border-border px-3 py-2.5 text-center text-[11px] text-subtle-foreground">
+                              Belum ada budget diatur.
+                            </p>
+                          );
+                        }
+                        if (alertBudgets.length === 0) {
+                          return (
+                            <p className="rounded-lg border border-income-border bg-income-soft px-3 py-2 text-[11px] font-medium text-income-soft-foreground">
+                              Semua budget aman ({budgetStatuses.length} aturan).
+                            </p>
+                          );
+                        }
+                        return alertBudgets.map((b) => (
+                          <button
+                            key={b.budget.id}
+                            type="button"
+                            onClick={() => setActiveTab('budgets')}
+                            className="block w-full rounded-lg border border-border p-2.5 text-left text-xs transition hover:border-primary/50"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-medium text-foreground">
+                                {b.categoryName}
+                                {b.subCategoryName ? ` / ${b.subCategoryName}` : ''}
+                              </span>
+                              <span
+                                className={`shrink-0 font-semibold tabular-nums ${
+                                  b.status === 'exceeded' ? 'text-expense' : 'text-warning'
+                                }`}
+                              >
+                                {b.percent}%
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                              <div
+                                className={`h-full rounded-full ${
+                                  b.status === 'exceeded' ? 'bg-expense-strong' : 'bg-warning'
+                                }`}
+                                style={{ width: `${Math.min(100, b.percent)}%` }}
+                              />
+                            </div>
+                          </button>
+                        ));
+                      })()}
                     </div>
 
                     {dueReminders.length > 0 && (
-                      <div className="rounded-lg border border-warning-border bg-warning-soft/50 p-3 text-xs text-warning">
+                      <div className="rounded-lg border border-warning-border bg-warning-soft p-3 text-xs text-warning-soft-foreground">
                         <p className="flex items-center gap-1.5 font-medium">
-                          <AlertTriangle size={13} /> {dueReminders.length} Pengingat Aktif
+                          <AlertTriangle size={13} className="text-warning" /> {dueReminders.length} Pengingat Aktif
                         </p>
-                        <ul className="mt-1.5 space-y-1 text-[11px] text-warning">
+                        <ul className="mt-1.5 space-y-1 text-[11px] text-warning-soft-foreground">
                           {dueReminders.slice(0, 3).map((d) => (
                             <li key={d.reminder.id}>· {d.reminder.title}</li>
                           ))}
@@ -963,11 +993,11 @@ export default function App() {
                       }}
                       className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium ${
                         !authEmail || pendingSyncConflict
-                          ? 'border-warning-border bg-warning-soft text-warning'
+                          ? 'border-warning-border bg-warning-soft text-warning-soft-foreground'
                           : realtimeStatus === 'live'
-                            ? 'border-income-border bg-income-soft text-income'
+                            ? 'border-income-border bg-income-soft text-income-soft-foreground'
                             : realtimeStatus === 'error'
-                              ? 'border-expense-border bg-expense-soft text-expense'
+                              ? 'border-expense-border bg-expense-soft text-expense-soft-foreground'
                               : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >
@@ -1055,6 +1085,22 @@ export default function App() {
                 <div className="grid grid-cols-1 gap-1.5">
                   {UTILITY_NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
+                    if (item.id === 'thermal') {
+                      return (
+                        <a
+                          key={item.id}
+                          href={thermalHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-left text-xs font-medium text-card-foreground transition hover:bg-muted"
+                        >
+                          <Icon size={15} strokeWidth={1.8} className="shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                          <ExternalLink size={13} className="ml-auto shrink-0 text-subtle-foreground" aria-hidden="true" />
+                        </a>
+                      );
+                    }
                     const active = activeTab === item.id;
                     return (
                       <button
