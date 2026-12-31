@@ -222,8 +222,16 @@ async function applyWalletUpdates(updates: Array<{ id: string; balance: number }
 function parseUnitToken(numRaw: string, unitRaw?: string): number {
   const unit = (unitRaw ?? '').toLowerCase();
   const cleaned = numRaw.trim();
-  if (unit === 'jt' || unit === 'juta') return Math.round(Number(cleaned.replace(',', '.')) * 1_000_000);
-  if (unit === 'k' || unit === 'rb' || unit === 'ribu') return Math.round(Number(cleaned.replace(',', '.')) * 1_000);
+  if (unit === 'jt' || unit === 'juta') {
+    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(cleaned)) return Math.round(Number(cleaned.replace(/[.,]/g, '')) * 1_000_000);
+    return Math.round(Number(cleaned.replace(',', '.')) * 1_000_000);
+  }
+  if (unit === 'k' || unit === 'rb' || unit === 'ribu') {
+    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(cleaned)) return Math.round(Number(cleaned.replace(/[.,]/g, '')) * 1_000);
+    return Math.round(Number(cleaned.replace(',', '.')) * 1_000);
+  }
+  if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(cleaned)) return Math.round(Number(cleaned.replace(/\./g, '').replace(',', '.')));
+  if (/^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(cleaned)) return Math.round(Number(cleaned.replace(/,/g, '')));
   if (/^\d{1,3}(?:[.,]\d{3})+$/.test(cleaned)) return Math.round(Number(cleaned.replace(/[.,]/g, '')));
   return Math.round(Number(cleaned.replace(',', '.')));
 }
@@ -241,13 +249,13 @@ function extractAmountsAndCleanText(raw: string): { total: number; cleaned: stri
     if (total > 0) return { total, cleaned: (exprMatch[2] ?? '').trim() };
   }
   const tokens: Array<{ start: number; end: number; value: number; hasUnit: boolean }> = [];
-  const tokenRe = /(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(jt|juta|k|rb|ribu)?\b/gi;
+  const tokenRe = /(?:rp\.?\s*)?(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2}|\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(jt|juta|k|rb|ribu)?\b/gi;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(raw)) !== null) {
     if (/[a-zA-Z]/.test(raw[m.index - 1] ?? ' ')) continue;
     const value = parseUnitToken(m[1], m[2]);
     if (!Number.isFinite(value) || value <= 0) continue;
-    tokens.push({ start: m.index, end: m.index + m[0].length, value, hasUnit: Boolean(m[2]) || m[0].toLowerCase().startsWith('rp') || /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) });
+    tokens.push({ start: m.index, end: m.index + m[0].length, value, hasUnit: Boolean(m[2]) || m[0].toLowerCase().startsWith('rp') || /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) || /^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(m[1]) });
   }
   const significant = tokens.filter((t) => t.hasUnit || t.value >= 100);
   const chosen = significant.length > 0 ? significant : tokens;
@@ -257,6 +265,422 @@ function extractAmountsAndCleanText(raw: string): { total: number; cleaned: stri
   for (const t of chosen) { cleaned += raw.slice(cursor, t.start) + ' '; cursor = t.end; }
   cleaned += raw.slice(cursor);
   return { total, cleaned: cleaned.replace(/\s*\+\s*/g, ', ').replace(/^[,.\s]+|[,.\s]+$/g, '').replace(/\s{2,}/g, ' ').trim() };
+}
+
+// =============================================================================
+// Comma-Section Splitter & Structured Intent Helpers (Backward-Compatible)
+// =============================================================================
+
+// Matches numeric literals containing commas so internal commas (1,5jt, 12,5rb, 10,5k, 50,000, 1.500,50) are never split
+const NUMERIC_COMMA_TOKEN_RE = /^(?:rp\.?\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{1,2}(?!\d)|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?(?!\d)(?:\s*(?:jt|juta|k|rb|ribu)\b)?|\d+(?:,\d{1,3})\s*(?:jt|juta|k|rb|ribu)\b)/i;
+
+function splitMessageSections(raw: string): string[] {
+  const input = raw.trim();
+  if (!input || !input.includes(',')) return input ? [input] : [];
+
+  const sections: string[] = [];
+  let buf = '';
+  let i = 0;
+
+  while (i < input.length) {
+    const ch = input[i];
+    const prevCh = i > 0 ? input[i - 1] : ' ';
+    if ((ch >= '0' && ch <= '9') || ch === 'r' || ch === 'R') {
+      if (!/[a-zA-Z0-9]/.test(prevCh) && (prevCh !== ',' || buf.length === 0)) {
+        const m = NUMERIC_COMMA_TOKEN_RE.exec(input.slice(i));
+        if (m) {
+          buf += m[0];
+          i += m[0].length;
+          continue;
+        }
+      }
+    }
+
+    if (ch === ',') {
+      sections.push(buf.trim());
+      buf = '';
+      i += 1;
+      continue;
+    }
+
+    buf += ch;
+    i += 1;
+  }
+
+  sections.push(buf.trim());
+  return sections.filter((s) => s.length > 0);
+}
+
+function extractExactAmountFromSection(raw: string): number {
+  let s = raw.trim().replace(/^(?:nominal|jumlah|jml|sebesar|total)\s*[:=]?\s*/i, '');
+  if (!s) return 0;
+  s = s.replace(/^[+-]\s*/, '');
+  const exprRe = /^(?:rp\.?\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2}|\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?:jt|juta|k|rb|ribu)?(?:\s*[+-]\s*(?:rp\.?\s*)?(?:\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2}|\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?:jt|juta|k|rb|ribu)?)*$/i;
+  if (!exprRe.test(s)) return 0;
+  const partRe = /([+-]?)\s*(?:rp\.?\s*)?(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2}|\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(jt|juta|k|rb|ribu)?/gi;
+  let total = 0;
+  let pm: RegExpExecArray | null;
+  while ((pm = partRe.exec(s)) !== null) {
+    const sign = pm[1] === '-' ? -1 : 1;
+    total += sign * parseUnitToken(pm[2], pm[3]);
+  }
+  return total > 0 && Number.isFinite(total) ? total : 0;
+}
+
+function parseStandaloneDateSection(raw: string, todayIso: string): string | null {
+  const s = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!s) return null;
+  if (s === 'hari ini' || s === 'today') return todayIso;
+  if (s === 'kemarin' || s === 'yesterday') return addDaysIso(todayIso, -1);
+  if (s === 'besok' || s === 'tomorrow') return addDaysIso(todayIso, 1);
+  if (s === 'lusa') return addDaysIso(todayIso, 2);
+
+  const stripped = s.replace(/^(?:tgl\.?|tanggal)\s+/, '');
+  const isoM = stripped.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoM) {
+    const mo = Number(isoM[2]);
+    const dy = Number(isoM[3]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) return isoM[0];
+    return null;
+  }
+  const dmM = stripped.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?$/);
+  if (dmM) {
+    const day = Number(dmM[1]);
+    const month = Number(dmM[2]);
+    const curYear = Number(todayIso.slice(0, 4));
+    const year = dmM[3] ? (dmM[3].length === 2 ? 2000 + Number(dmM[3]) : Number(dmM[3])) : curYear;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, maxDay)).padStart(2, '0')}`;
+    }
+    return null;
+  }
+  const namedM = stripped.match(/^(\d{1,2})\s+([a-z]{3,10})(?:\s+(\d{2,4}))?$/i);
+  if (namedM) {
+    const month = RCV_MONTH_MAP[namedM[2].toLowerCase()];
+    const day = Number(namedM[1]);
+    if (month && day >= 1 && day <= 31) {
+      const curYear = Number(todayIso.slice(0, 4));
+      const year = namedM[3] ? (namedM[3].length === 2 ? 2000 + Number(namedM[3]) : Number(namedM[3])) : curYear;
+      const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, maxDay)).padStart(2, '0')}`;
+    }
+  }
+  const tglOnlyM = s.match(/^(?:tgl\.?|tanggal)\s+(\d{1,2})$/);
+  if (tglOnlyM) {
+    const day = Number(tglOnlyM[1]);
+    if (day >= 1 && day <= 31) {
+      const [y, m] = todayIso.split('-').map(Number);
+      const maxCur = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, maxCur)).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function parseDueDateSection(raw: string, todayIso: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const prefixed = parseReceivableDueDate(s, todayIso);
+  if (prefixed.dueDate && prefixed.cleaned.replace(/^[,.\s]+|[,.\s]+$/g, '') === '') return prefixed.dueDate;
+  const lower = s.toLowerCase().replace(/\s+/g, ' ');
+  if (/^(?:akhir\s+bulan|besok|lusa)$/.test(lower) || /^\d{1,3}\s*(?:hari|hr|h|minggu|mgg|pekan|bulan|bln)$/i.test(lower)) {
+    return parseReceivableDueDate(`tempo ${s}`, todayIso).dueDate;
+  }
+  const standalone = parseStandaloneDateSection(s, todayIso);
+  if (standalone) {
+    if (standalone < todayIso && !/\d{4}/.test(s) && !/kemarin|yesterday/.test(lower)) {
+      const hasExplicitYear = /[/-]\d{2,4}$/.test(s) || /\s+\d{2,4}$/.test(s);
+      if (!hasExplicitYear) {
+        const [y, mo, dy] = standalone.split('-').map(Number);
+        const nextMax = new Date(Date.UTC(y + 1, mo, 0)).getUTCDate();
+        return `${y + 1}-${String(mo).padStart(2, '0')}-${String(Math.min(dy, nextMax)).padStart(2, '0')}`;
+      }
+    }
+    return standalone;
+  }
+  return null;
+}
+
+function matchExactWalletInSection(raw: string, wallets: WalletRow[]): WalletRow | undefined {
+  const cleaned = raw
+    .trim()
+    .replace(/^(?:dompet|wallet|akun|rekening|dari|ke|pakai|via)\s+/i, '')
+    .replace(/^#/, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return undefined;
+  const compact = cleaned.replace(/\s+/g, '');
+  for (const w of wallets) {
+    const terms = walletSearchTerms(w);
+    if (terms.some((t) => t === cleaned || t === compact)) return w;
+  }
+  return undefined;
+}
+
+function matchExactCategoryInSection(
+  raw: string,
+  txType: 'expense' | 'income',
+  categories: CategoryRow[]
+): { category?: CategoryRow; subCategory?: SubCategoryRow; confident: boolean } | null {
+  const cleaned = raw.trim().replace(/^(?:kategori|kat|cat)\s*[:=]?\s*/i, '').trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  const pool = categories.filter((c) => c.type === txType);
+  if (pool.length === 0) return null;
+
+  const slashParts = lower.split(/\s*[/>:]\s*/).map((p) => p.trim()).filter(Boolean);
+  if (slashParts.length === 2) {
+    const cat = pool.find((c) => c.name.toLowerCase() === slashParts[0] || c.name.toLowerCase().includes(slashParts[0]));
+    if (cat) {
+      const sub = (Array.isArray(cat.sub_categories) ? cat.sub_categories : []).find(
+        (s) => s.name.toLowerCase() === slashParts[1] || s.name.toLowerCase().includes(slashParts[1])
+      );
+      if (sub) return { category: cat, subCategory: sub, confident: true };
+    }
+  }
+
+  for (const cat of pool) {
+    for (const sub of Array.isArray(cat.sub_categories) ? cat.sub_categories : []) {
+      if (sub.name.toLowerCase() === lower) return { category: cat, subCategory: sub, confident: true };
+    }
+  }
+  for (const cat of pool) {
+    if (cat.name.toLowerCase() === lower) return { category: cat, confident: true };
+  }
+  // Short 1-2 word section that matches a category/sub/keyword rule
+  if (cleaned.split(/\s+/).length <= 2) {
+    const matched = matchCategoryAndSub(cleaned, txType, categories);
+    if (matched.confident) return matched;
+  }
+  return null;
+}
+
+type CommaIntent =
+  | 'expense'
+  | 'income'
+  | 'transfer'
+  | 'debt_payment'
+  | 'receivable_create'
+  | 'receivable_partial'
+  | 'receivable_settle';
+
+function detectCommaIntent(sections: string[]): {
+  intent: CommaIntent;
+  explicit: boolean;
+  receivableKind?: 'business' | 'personal';
+  rest: string[];
+} | null {
+  if (sections.length < 2) return null;
+  let head = sections[0].trim();
+  let rest = sections.slice(1);
+  let norm = head.toLowerCase().replace(/^\/+/, '').replace(/\s+/g, ' ');
+
+  // Support "trx, masuk, ..." / "transaksi, piutang, ..." (only consume second section if it is an intent keyword)
+  if ((norm === 'trx' || norm === 'transaksi') && rest.length >= 2) {
+    const secondNorm = rest[0].trim().toLowerCase().replace(/^\/+/, '').replace(/\s+/g, ' ');
+    if (/^(?:[+-]|masuk|pemasukan|dapat|dpt|terima|income|in|keluar|pengeluaran|beli|belanja|expense|out|tf|transfer|pindah|mutasi|bayar|cicil|cicilan|angsur|lunas|piutang(?:\s+(?:pribadi|usaha|bisnis|#pribadi|#usaha|#bisnis))?|(?:bayar|cicil|angsur|lunas)\s+(?:u|hu)tang|(?:u|hu)tang|(?:cicil|cicilan|bayar|angsur)\s+piutang|lunas\s+piutang|piutang\s+lunas)$/i.test(secondNorm)) {
+      head = rest[0].trim();
+      rest = rest.slice(1);
+      norm = secondNorm;
+    } else {
+      return { intent: 'expense', explicit: true, rest };
+    }
+  }
+
+  // Debt payment (checked BEFORE receivable settle/partial so "lunas utang" / "cicil utang" never misroute)
+  if (/^(?:(?:bayar|cicil|angsur|lunas)\s+)?(?:u|hu)tang(?:\s+.*)?$/i.test(norm)) {
+    const inline = head.replace(/^\/?(?:(?:bayar|cicil|angsur|lunas)\s+)?(?:u|hu)tang\b\s*/i, '').trim();
+    return { intent: 'debt_payment', explicit: true, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // Receivable create: "piutang, ...", "piutang pribadi, ...", "piutang 150rb, Budi, ..."
+  const rcvCreateM = head.match(/^\/?piutang(?:\s+(pribadi|usaha|bisnis|#pribadi|#usaha|#bisnis))?(?:\s+(.*))?$/i);
+  if (rcvCreateM && !/^lunas$/i.test((rcvCreateM[2] ?? '').trim())) {
+    let kind: 'business' | 'personal' = 'business';
+    const mod = (rcvCreateM[1] ?? '').toLowerCase();
+    if (mod.includes('pribadi')) kind = 'personal';
+    const inline = (rcvCreateM[2] ?? '').trim();
+    const nextRest = inline ? [inline, ...rest] : [...rest];
+    if (nextRest.length > 0 && /^(?:#?pribadi|#?usaha|#?bisnis)$/i.test(nextRest[0].trim())) {
+      kind = /pribadi/i.test(nextRest[0]) ? 'personal' : 'business';
+      nextRest.shift();
+    }
+    return { intent: 'receivable_create', explicit: true, receivableKind: kind, rest: nextRest };
+  }
+
+  // Receivable settle: "lunas, Budi" / "lunas piutang, Budi" / "piutang lunas, Budi"
+  const rcvSettleM = head.match(/^\/?(?:lunas(?:\s+piutang)?|piutang\s+lunas|pelunasan\s+piutang)(?:\s+(.*))?$/i);
+  if (rcvSettleM) {
+    const inline = (rcvSettleM[1] ?? '').trim();
+    return { intent: 'receivable_settle', explicit: true, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // Receivable partial: "cicil piutang, 50rb, Budi" / "bayar piutang, 50rb, Budi" / "cicil, 50rb, Budi"
+  const rcvPartM = head.match(/^\/?(?:(?:cicil|cicilan|bayar|angsur)\s+piutang|cicil|cicilan)(?:\s+(.*))?$/i);
+  if (rcvPartM) {
+    const inline = (rcvPartM[1] ?? '').trim();
+    return { intent: 'receivable_partial', explicit: true, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // Transfer: "tf, ..." / "transfer, ..." / "pindah, ..." / "mutasi, ..."
+  const tfM = head.match(/^\/?(?:tf|transfer|pindah|mutasi)(?:\s+(.*))?$/i);
+  if (tfM) {
+    const inline = (tfM[1] ?? '').trim();
+    return { intent: 'transfer', explicit: true, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // Income: "+, ..." / "masuk, ..." / "pemasukan, ..." / "trx masuk, ..."
+  if (head === '+') {
+    return { intent: 'income', explicit: true, rest };
+  }
+  const incM = head.match(/^\/?(?:(?:trx|transaksi)\s+)?(?:masuk|pemasukan|dapat|dpt|terima|income|in)(?:\s+(.*))?$/i);
+  if (incM) {
+    const inline = (incM[1] ?? '').trim();
+    return { intent: 'income', explicit: true, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // Expense: "-, ..." / "keluar, ..." / "pengeluaran, ..." / "beli, ..." / "trx keluar, ..."
+  if (head === '-') {
+    return { intent: 'expense', explicit: true, rest };
+  }
+  const expM = head.match(/^\/?(?:(?:trx|transaksi)\s+)?(?:keluar|pengeluaran|beli|belanja|expense|out)(?:\s+(.*))?$/i);
+  if (expM) {
+    const inline = (expM[1] ?? '').trim();
+    return { intent: 'expense', explicit: true, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // Ambiguous "bayar, ..." -> handled by caller (debt_payment if liability wallet matches, else expense)
+  const bayarM = head.match(/^\/?bayar(?:\s+(.*))?$/i);
+  if (bayarM) {
+    const inline = (bayarM[1] ?? '').trim();
+    return { intent: 'expense', explicit: false, rest: inline ? [inline, ...rest] : rest };
+  }
+
+  // No explicit intent keyword: default to expense (or income if first section starts with '+' or is purely gaji/thr/dividen)
+  if (head.startsWith('+')) {
+    return { intent: 'income', explicit: false, rest: [head.slice(1).trim(), ...rest].filter(Boolean) };
+  }
+  if (head.startsWith('-')) {
+    return { intent: 'expense', explicit: false, rest: [head.slice(1).trim(), ...rest].filter(Boolean) };
+  }
+  if (sections.some((s) => s.includes('->') || s.includes('=>'))) {
+    return { intent: 'transfer', explicit: false, rest: sections };
+  }
+  if (/^(?:gaji|thr|dividen)$/i.test(norm)) {
+    return { intent: 'income', explicit: false, rest: sections };
+  }
+  return { intent: 'expense', explicit: false, rest: sections };
+}
+
+function parseReceivableCommaSections(
+  sections: string[],
+  defaultKind: 'business' | 'personal',
+  todayIso: string
+): { ok: true; kind: 'business' | 'personal'; amount: number; counterparty: string; description: string; dueDate: string | null } | { ok: false; error: string } {
+  let kind: 'business' | 'personal' = defaultKind;
+  const remaining = sections.map((s) => s.trim()).filter(Boolean);
+
+  // Extract any standalone kind tag section (#pribadi, pribadi, #usaha, bisnis)
+  for (let i = remaining.length - 1; i >= 0; i--) {
+    if (/^(?:#?pribadi)$/i.test(remaining[i])) {
+      kind = 'personal';
+      remaining.splice(i, 1);
+    } else if (/^(?:#?(?:usaha|bisnis))$/i.test(remaining[i])) {
+      kind = 'business';
+      remaining.splice(i, 1);
+    }
+  }
+
+  // 1) Extract explicit amount section (prefer pure amount section)
+  let amount = 0;
+  let amtIdx = remaining.findIndex((s) => extractExactAmountFromSection(s) > 0);
+  if (amtIdx >= 0) {
+    amount = extractExactAmountFromSection(remaining[amtIdx]);
+    remaining.splice(amtIdx, 1);
+  } else {
+    // Fallback: inline amount inside first section like "150rb Budi"
+    for (let i = 0; i < remaining.length; i++) {
+      const ex = extractAmountsAndCleanText(remaining[i]);
+      if (ex.total > 0) {
+        amount = ex.total;
+        if (ex.cleaned) remaining[i] = ex.cleaned;
+        else remaining.splice(i, 1);
+        break;
+      }
+    }
+  }
+
+  if (amount <= 0) {
+    return {
+      ok: false,
+      error: 'Nominal piutang belum terbaca. Contoh: <code>piutang, 150rb, Pak Budi, token pln, tempo 5 jan</code>.',
+    };
+  }
+
+  // 2) Extract explicit due date section (prefixed tempo/jt always wins; standalone date only after counterparty slot)
+  let dueDate: string | null = null;
+  const prefixedDueIdx = remaining.findIndex((s) => /\b(?:jatuh\s+tempo|jtempo|tempo|jt)\s+/i.test(s));
+  if (prefixedDueIdx >= 0) {
+    const parsedDue = parseReceivableDueDate(remaining[prefixedDueIdx], todayIso);
+    if (parsedDue.dueDate) {
+      dueDate = parsedDue.dueDate;
+      const leftover = parsedDue.cleaned.replace(/^[,.\s]+|[,.\s]+$/g, '').trim();
+      if (leftover) remaining[prefixedDueIdx] = leftover;
+      else remaining.splice(prefixedDueIdx, 1);
+    }
+  }
+  if (!dueDate && remaining.length >= 2) {
+    for (let i = remaining.length - 1; i >= 1; i--) {
+      const parsedDue = parseDueDateSection(remaining[i], todayIso);
+      if (parsedDue) {
+        dueDate = parsedDue;
+        remaining.splice(i, 1);
+        break;
+      }
+    }
+  }
+
+  if (remaining.length === 0) {
+    return {
+      ok: false,
+      error: 'Nama pelanggan/peminjam belum diisi. Contoh: <code>piutang, 150rb, Pak Budi, token pln</code>.',
+    };
+  }
+
+  const counterparty = titleCaseName(remaining[0]);
+  const description = remaining.length > 1 ? capitalize(remaining.slice(1).join(', ')) : '';
+  return { ok: true, kind, amount, counterparty, description, dueDate };
+}
+
+function parseReceivablePartialComma(
+  sections: string[]
+): { ok: true; amount: number; targetName: string } | { ok: false; error: string } {
+  const remaining = sections.map((s) => s.trim()).filter(Boolean);
+  let amount = 0;
+  const amtIdx = remaining.findIndex((s) => extractExactAmountFromSection(s) > 0);
+  if (amtIdx >= 0) {
+    amount = extractExactAmountFromSection(remaining[amtIdx]);
+    remaining.splice(amtIdx, 1);
+  } else {
+    for (let i = 0; i < remaining.length; i++) {
+      const ex = extractAmountsAndCleanText(remaining[i]);
+      if (ex.total > 0) {
+        amount = ex.total;
+        if (ex.cleaned) remaining[i] = ex.cleaned;
+        else remaining.splice(i, 1);
+        break;
+      }
+    }
+  }
+  const targetName = remaining.join(' ').trim();
+  if (amount <= 0 || !targetName) {
+    return {
+      ok: false,
+      error: 'Format salah. Contoh: <code>cicil piutang, 50rb, Budi</code> atau <code>cicil piutang 50rb Budi</code>.',
+    };
+  }
+  return { ok: true, amount, targetName };
 }
 
 function walletSearchTerms(w: WalletRow): string[] {
@@ -333,7 +757,7 @@ function matchCategoryAndSub(text: string, txType: 'expense' | 'income', categor
 
 function capitalize(str: string): string { const s = str.trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
-interface ParsedTx { type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number; wallet: WalletRow; toWallet?: WalletRow; category?: CategoryRow; subCategory?: SubCategoryRow; categoryConfident?: boolean; note: string; }
+interface ParsedTx { type: 'expense' | 'income' | 'transfer' | 'debt_payment'; amount: number; wallet: WalletRow; toWallet?: WalletRow; category?: CategoryRow; subCategory?: SubCategoryRow; categoryConfident?: boolean; note: string; txDate?: string; }
 
 function pickDefaultAssetWallet(wallets: WalletRow[]): WalletRow | undefined {
   const assets = wallets.filter((w) => w.kind === 'asset');
@@ -350,9 +774,200 @@ function pickDefaultAssetWallet(wallets: WalletRow[]): WalletRow | undefined {
   );
 }
 
-function parseNaturalMessage(rawText: string, wallets: WalletRow[], categories: CategoryRow[]): { ok: true; data: ParsedTx } | { ok: false } {
+function parseCommaTransaction(
+  rawText: string,
+  wallets: WalletRow[],
+  categories: CategoryRow[],
+  todayIso?: string
+): { ok: true; data: ParsedTx } | { ok: false; error?: string } | null {
+  const sections = splitMessageSections(rawText);
+  if (sections.length < 2) return null;
+  const detected = detectCommaIntent(sections);
+  if (!detected) return null;
+  if (
+    detected.intent === 'receivable_create' ||
+    detected.intent === 'receivable_partial' ||
+    detected.intent === 'receivable_settle'
+  ) {
+    return null;
+  }
+
+  const defaultAsset = pickDefaultAssetWallet(wallets) ?? wallets[0];
+  const remaining = detected.rest.map((s) => s.trim()).filter(Boolean);
+  const headLower = sections[0].trim().toLowerCase().replace(/^\/+/, '');
+
+  // 1) Extract nominal section (prefer pure nominal section so digits in notes never pollute amount)
+  let amount = 0;
+  const amtIdx = remaining.findIndex((s) => extractExactAmountFromSection(s) > 0);
+  if (amtIdx >= 0) {
+    amount = extractExactAmountFromSection(remaining[amtIdx]);
+    remaining.splice(amtIdx, 1);
+  } else {
+    for (let i = 0; i < remaining.length; i++) {
+      const ex = extractAmountsAndCleanText(remaining[i]);
+      if (ex.total > 0) {
+        amount = ex.total;
+        if (ex.cleaned) remaining[i] = ex.cleaned;
+        else remaining.splice(i, 1);
+        break;
+      }
+    }
+  }
+  if (amount <= 0) {
+    return detected.explicit
+      ? { ok: false, error: 'Nominal belum terbaca. Contoh: <code>keluar, 50rb, cash, makan</code> atau <code>masuk, 1,5jt, bca, gaji</code>.' }
+      : { ok: false };
+  }
+
+  // 2) Extract optional standalone transaction date section
+  let txDate: string | undefined;
+  if (todayIso) {
+    for (let i = remaining.length - 1; i >= 0; i--) {
+      const parsedDate = parseStandaloneDateSection(remaining[i], todayIso);
+      if (parsedDate) {
+        txDate = parsedDate;
+        remaining.splice(i, 1);
+        break;
+      }
+    }
+  }
+
+  // 3) Check "bayar, ..." with a liability wallet -> upgrade to debt_payment
+  let intent = detected.intent;
+  if (/^bayar\b/i.test(headLower) && !detected.explicit) {
+    const hasLiab = remaining.some((s) => matchExactWalletInSection(s, wallets)?.kind === 'liability');
+    if (hasLiab) intent = 'debt_payment';
+  }
+
+  // 4) Transfer
+  if (intent === 'transfer') {
+    let fromWallet: WalletRow | undefined;
+    let toWallet: WalletRow | undefined;
+    const noteParts: string[] = [];
+
+    for (const s of remaining) {
+      if ((!fromWallet || !toWallet) && /(?:->|=>|\bke\b)/i.test(s)) {
+        const arrowParts = s.split(/\s*(?:->|=>|\bke\b)\s*/i);
+        if (arrowParts.length >= 2) {
+          const fw = findWalletMatches(arrowParts[0], wallets)[0]?.wallet;
+          const tw = findWalletMatches(arrowParts[1], wallets)[0]?.wallet;
+          if (fw && tw && fw.id !== tw.id) {
+            fromWallet = fw;
+            toWallet = tw;
+            continue;
+          }
+        }
+      }
+      const exactW = matchExactWalletInSection(s, wallets);
+      if (exactW && !fromWallet) {
+        fromWallet = exactW;
+      } else if (exactW && !toWallet && exactW.id !== fromWallet.id) {
+        toWallet = exactW;
+      } else {
+        noteParts.push(s);
+      }
+    }
+
+    if (!fromWallet || !toWallet || fromWallet.id === toWallet.id) {
+      return { ok: false, error: 'Dompet asal dan tujuan transfer belum lengkap/berbeda. Contoh: <code>tf, 500rb, bca, bibit, nabung</code>.' };
+    }
+    const isDebt = toWallet.kind === 'liability' && fromWallet.kind === 'asset';
+    const note = noteParts.length > 0 ? capitalize(noteParts.join(', ')) : (isDebt ? `Bayar ${toWallet.name}` : `Transfer ke ${toWallet.name}`);
+    return { ok: true, data: { type: isDebt ? 'debt_payment' : 'transfer', amount, wallet: fromWallet, toWallet, note, txDate } };
+  }
+
+  // 5) Debt Payment (utang / hutang / bayar utang / cicil utang / lunas utang)
+  if (intent === 'debt_payment') {
+    let assetWallet: WalletRow | undefined;
+    let liabWallet: WalletRow | undefined;
+    const noteParts: string[] = [];
+
+    for (const s of remaining) {
+      const exactW = matchExactWalletInSection(s, wallets);
+      if (exactW?.kind === 'liability' && !liabWallet) {
+        liabWallet = exactW;
+      } else if (exactW?.kind === 'asset' && !assetWallet) {
+        assetWallet = exactW;
+      } else {
+        noteParts.push(s);
+      }
+    }
+    const chosenAsset = assetWallet ?? defaultAsset;
+    if (!liabWallet || !chosenAsset || chosenAsset.id === liabWallet.id) {
+      return {
+        ok: false,
+        error: 'Dompet utang/liabilitas (mis. CC/Paylater/Pinjaman) belum ditemukan. Contoh: <code>utang, 500rb, bca, cc</code>.\nKalau orang lain yang berutang ke Anda, gunakan: <code>piutang, 150rb, Nama, ket</code>.',
+      };
+    }
+    const note = noteParts.length > 0 ? capitalize(noteParts.join(', ')) : `Bayar ${liabWallet.name}`;
+    return { ok: true, data: { type: 'debt_payment', amount, wallet: chosenAsset, toWallet: liabWallet, note, txDate } };
+  }
+
+  // 6) Expense / Income
+  const txType: 'expense' | 'income' = intent === 'income' ? 'income' : 'expense';
+  let chosenWallet: WalletRow | undefined;
+  const contentParts: string[] = [];
+
+  for (const s of remaining) {
+    const exactW = matchExactWalletInSection(s, wallets);
+    if (exactW && !chosenWallet) {
+      chosenWallet = exactW;
+    } else {
+      contentParts.push(s);
+    }
+  }
+  const finalWallet = chosenWallet ?? defaultAsset;
+
+  let matchedCat: CategoryRow | undefined;
+  let matchedSub: SubCategoryRow | undefined;
+  let confident = false;
+  let noteParts = [...contentParts];
+
+  if (contentParts.length >= 2) {
+    // Prefer a dedicated category/sub-category section when multiple text sections exist
+    const catIdx = contentParts.findIndex((s) => matchExactCategoryInSection(s, txType, categories) !== null);
+    if (catIdx >= 0) {
+      const catMatch = matchExactCategoryInSection(contentParts[catIdx], txType, categories)!;
+      matchedCat = catMatch.category;
+      matchedSub = catMatch.subCategory;
+      confident = catMatch.confident;
+      noteParts.splice(catIdx, 1);
+    } else {
+      const joined = contentParts.join(' ');
+      const m = matchCategoryAndSub(joined, txType, categories);
+      matchedCat = m.category;
+      matchedSub = m.subCategory;
+      confident = m.confident;
+    }
+  } else if (contentParts.length === 1) {
+    const exactCat = matchExactCategoryInSection(contentParts[0], txType, categories);
+    if (exactCat) {
+      matchedCat = exactCat.category;
+      matchedSub = exactCat.subCategory;
+      confident = exactCat.confident;
+    } else {
+      const m = matchCategoryAndSub(contentParts[0], txType, categories);
+      matchedCat = m.category;
+      matchedSub = m.subCategory;
+      confident = m.confident;
+    }
+  } else {
+    const m = matchCategoryAndSub('', txType, categories);
+    matchedCat = m.category;
+    matchedSub = m.subCategory;
+    confident = m.confident;
+  }
+
+  let note = noteParts.join(', ').trim();
+  if (!note) note = matchedSub?.name ?? matchedCat?.name ?? (txType === 'income' ? 'Pemasukan' : 'Pengeluaran');
+  return { ok: true, data: { type: txType, amount, wallet: finalWallet, category: matchedCat, subCategory: matchedSub, categoryConfident: confident, note: capitalize(note), txDate } };
+}
+
+function parseNaturalMessage(rawText: string, wallets: WalletRow[], categories: CategoryRow[], todayIso?: string): { ok: true; data: ParsedTx } | { ok: false; error?: string } {
   const text = rawText.trim();
   if (!text || wallets.length === 0) return { ok: false };
+  const commaRes = parseCommaTransaction(text, wallets, categories, todayIso);
+  if (commaRes !== null) return commaRes;
   const defaultAsset = pickDefaultAssetWallet(wallets) ?? wallets[0];
   const lower = text.toLowerCase();
 
@@ -1375,14 +1990,18 @@ async function downloadTelegramFile(fileId: string): Promise<{ base64: string; f
 
 const HELP_TEXT =
   `🤖 <b>DompetKu Bot</b>\n\n` +
-  `<b>Transaksi:</b>\n` +
-  `• Keluar: <code>kopi 18k gopay</code> · <code>35rb makan</code>\n` +
-  `• Masuk: <code>masuk 5jt gaji bca</code> · <code>+250rb freelance</code>\n` +
-  `• Transfer / CC: <code>tf 500k bca ke bibit</code> · <code>bayar 1jt bca ke cc</code>\n\n` +
-  `<b>Piutang:</b>\n` +
-  `• Usaha: <code>piutang 150rb Budi Santoso pln tempo 5 jan</code>\n` +
-  `• Pribadi: <code>piutang pribadi 100rb Andi tempo 7 hari</code>\n` +
-  `• Cicil / Lunas: <code>cicil piutang 50rb Budi</code> · <code>lunas Budi</code>\n\n` +
+  `<b>Format Koma (disarankan, anti ketukar):</b>\n` +
+  `• Keluar: <code>keluar, 50rb, cash, makan, warteg</code>\n` +
+  `• Masuk: <code>masuk, 1,5jt, bca, gaji, bonus</code>\n` +
+  `• Transfer: <code>tf, 500rb, bca, bibit, nabung</code>\n` +
+  `• Bayar utang: <code>utang, 1jt, bca, cc, cicilan</code>\n` +
+  `• Piutang usaha: <code>piutang, 150rb, Pak Budi, token pln, tempo 5 jan</code>\n` +
+  `• Piutang pribadi: <code>piutang pribadi, 100rb, Andi, makan, 7 hari</code>\n` +
+  `• Cicil / Lunas: <code>cicil piutang, 50rb, Budi</code> · <code>lunas, Budi</code>\n` +
+  `<i>Koma di dalam angka (<code>1,5jt</code>, <code>12,5rb</code>, <code>50,000</code>, <code>10,5k</code>) aman &amp; tidak terpotong. Tanggal opsional (mis. <code>kemarin</code>, <code>5 jan</code>).</i>\n\n` +
+  `<b>Format Cepat (tanpa koma):</b>\n` +
+  `• <code>kopi 18k gopay</code> · <code>masuk 5jt gaji bca</code>\n` +
+  `• <code>tf 500k bca ke bibit</code> · <code>piutang 150rb Budi pln</code>\n\n` +
   `<b>Menu:</b>\n` +
   `/hari · /minggu · /budget · /piutang\n` +
   `/saldo · /networth · /batal\n\n` +
@@ -1628,6 +2247,14 @@ function parseCreateReceivableMessage(
   rawText: string,
   todayIso: string
 ): { ok: true; kind: 'business' | 'personal'; amount: number; counterparty: string; description: string; dueDate: string | null } | { ok: false; error: string } {
+  const commaSections = splitMessageSections(rawText);
+  if (commaSections.length >= 2) {
+    const detected = detectCommaIntent(commaSections);
+    if (detected && detected.intent === 'receivable_create') {
+      return parseReceivableCommaSections(detected.rest, detected.receivableKind ?? 'business', todayIso);
+    }
+  }
+
   let body = rawText.replace(/^(?:\/)?piutang\b/i, '').trim();
   let kind: 'business' | 'personal' = 'business';
 
@@ -2666,8 +3293,10 @@ Deno.serve(async (req) => {
     return new Response('ok');
   }
 
-  // Create or Merge Receivable via chat: "piutang 150rb Pak Budi token pln" or "piutang pribadi 100rb Andi pinjam makan"
-  if (/^(?:\/)?piutang\b\s+.+/i.test(text)) {
+  const commaIntent = detectCommaIntent(splitMessageSections(text));
+
+  // Create or Merge Receivable via chat: "piutang, 150rb, Pak Budi, token pln" or "piutang 150rb Pak Budi token pln"
+  if (commaIntent?.intent === 'receivable_create' || /^(?:\/)?piutang\b\s+.+/i.test(text)) {
     const parsedRcv = parseCreateReceivableMessage(text, today);
     if (!parsedRcv.ok) {
       await sendTelegram(chatId, `❌ ${parsedRcv.error}`);
@@ -2765,10 +3394,21 @@ Deno.serve(async (req) => {
     return new Response('ok');
   }
 
-  // Settle Receivable via chat: "lunas piutang Budi" or "lunas Budi"
+  // Settle Receivable via chat: "lunas, Budi" or "lunas piutang, Budi" or "lunas Budi"
+  const settleCommaQuery =
+    commaIntent?.intent === 'receivable_settle'
+      ? commaIntent.rest.filter((s) => !/^piutang$/i.test(s.trim())).join(' ').trim()
+      : '';
   const settleMatch = text.match(/^(?:\/)?lunas(?:\s+piutang)?\s+(.+)$/i);
-  if (settleMatch) {
-    const query = settleMatch[1].trim().toLowerCase();
+  const settleTargetRaw = commaIntent?.intent === 'receivable_settle'
+    ? settleCommaQuery
+    : (settleMatch && !/^(?:u|hu)tang\b/i.test(settleMatch[1].trim()) ? settleMatch[1].trim() : '');
+  if (commaIntent?.intent === 'receivable_settle' || settleTargetRaw) {
+    if (!settleTargetRaw) {
+      await sendTelegram(chatId, '❌ Nama pelanggan belum diisi. Contoh: <code>lunas, Budi</code> atau <code>lunas piutang, Pak Budi</code>.');
+      return new Response('ok');
+    }
+    const query = settleTargetRaw.toLowerCase();
     const { data: openRows } = await supabase
       .from('receivables')
       .select('id, kind, counterparty, description, amount, paid_amount, payments, status, start_date, due_date')
@@ -2779,7 +3419,7 @@ Deno.serve(async (req) => {
       r.counterparty.toLowerCase().includes(query)
     );
     if (matches.length === 0) {
-      await sendTelegram(chatId, `ℹ️ Piutang aktif atas nama <b>${escHtml(settleMatch[1].trim())}</b> tidak ditemukan. Ketik /piutang untuk melihat daftar.`);
+      await sendTelegram(chatId, `ℹ️ Piutang aktif atas nama <b>${escHtml(settleTargetRaw)}</b> tidak ditemukan. Ketik /piutang untuk melihat daftar.`);
       return new Response('ok');
     }
     if (matches.length > 1) {
@@ -2815,14 +3455,23 @@ Deno.serve(async (req) => {
     return new Response('ok');
   }
 
-  // Partial payment on Receivable via chat: "cicil piutang 50rb Budi" or "bayar piutang 50rb Budi"
+  // Partial payment on Receivable via chat: "cicil piutang, 50rb, Budi" or "cicil piutang 50rb Budi"
   const partialRcvMatch = text.match(/^(?:\/)?(?:cicil|bayar)\s+piutang\s+(.+)$/i);
-  if (partialRcvMatch) {
-    const { total: payAmt, cleaned: targetName } = extractAmountsAndCleanText(partialRcvMatch[1]);
-    if (payAmt <= 0 || !targetName.trim()) {
-      await sendTelegram(chatId, '❌ Format salah. Contoh: <code>cicil piutang 50rb Budi</code> atau <code>bayar piutang 100rb Pak Budi</code>.');
+  if (commaIntent?.intent === 'receivable_partial' || partialRcvMatch) {
+    const partialParsed = commaIntent?.intent === 'receivable_partial'
+      ? parseReceivablePartialComma(commaIntent.rest)
+      : (() => {
+        const { total, cleaned } = extractAmountsAndCleanText(partialRcvMatch![1]);
+        return total > 0 && cleaned.trim()
+          ? { ok: true as const, amount: total, targetName: cleaned.trim() }
+          : { ok: false as const, error: 'Format salah. Contoh: <code>cicil piutang 50rb Budi</code> atau <code>cicil piutang, 50rb, Budi</code>.' };
+      })();
+    if (!partialParsed.ok) {
+      await sendTelegram(chatId, `❌ ${partialParsed.error}`);
       return new Response('ok');
     }
+    const payAmt = partialParsed.amount;
+    const targetName = partialParsed.targetName;
     const query = targetName.trim().toLowerCase();
     const { data: openRows } = await supabase
       .from('receivables')
@@ -2889,9 +3538,11 @@ Deno.serve(async (req) => {
     return new Response('ok');
   }
 
-  const parsedRes = parseNaturalMessage(text, walletList, catList);
+  const parsedRes = parseNaturalMessage(text, walletList, catList, today);
   if (parsedRes.ok) {
     const p = parsedRes.data;
+    const txDate = p.txDate && /^\d{4}-\d{2}-\d{2}$/.test(p.txDate) ? p.txDate : today;
+    const txMonthKey = getPeriodMonthKeyForDate(txDate, cutoffDay);
     let finalCat = p.category;
     let finalSub = p.subCategory;
     let suggestedCat: SuggestedCategoryMeta | undefined;
@@ -2920,7 +3571,7 @@ Deno.serve(async (req) => {
     const txId = makeTelegramTxId(chatId, typeof msg.message_id === 'number' ? msg.message_id : undefined);
     const { error: txErr } = await supabase.from('transactions').insert({
       id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null,
-      category_id: finalCat?.id ?? null, sub_category_id: finalSub?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, source: 'telegram', receipt_meta: receiptMeta, updated_at: nowIso,
+      category_id: finalCat?.id ?? null, sub_category_id: finalSub?.id ?? null, tx_date: txDate, tx_time: nowTime, note: p.note, source: 'telegram', receipt_meta: receiptMeta, updated_at: nowIso,
     });
     if (txErr) {
       if (txErr.code === '23505' || /duplicate key/i.test(txErr.message)) {
@@ -2932,12 +3583,17 @@ Deno.serve(async (req) => {
     const updates = computeWalletDeltas(walletList, { type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null }, 1);
     await applyWalletUpdates(updates, nowIso);
     const refreshed = walletList.map((w) => { const u = updates.find((x) => x.id === w.id); return u ? { ...w, balance: u.balance } : w; });
-    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, monthKey, budgetList, catList, finalCat?.id, finalSub?.id, cutoffDay) : '';
-    const txObj: TxRow = { id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null, category_id: finalCat?.id ?? null, sub_category_id: finalSub?.id ?? null, tx_date: today, tx_time: nowTime, note: p.note, merchant: null, source: 'telegram', receipt_meta: receiptMeta };
+    const alertText = p.type === 'expense' ? await computeBudgetAlertsText(userId, txMonthKey, budgetList, catList, finalCat?.id, finalSub?.id, cutoffDay) : '';
+    const txObj: TxRow = { id: txId, user_id: userId, type: p.type, amount: p.amount, wallet_id: p.wallet.id, to_wallet_id: p.toWallet?.id ?? null, category_id: finalCat?.id ?? null, sub_category_id: finalSub?.id ?? null, tx_date: txDate, tx_time: nowTime, note: p.note, merchant: null, source: 'telegram', receipt_meta: receiptMeta };
     const heading = aiTagged
       ? (p.type === 'income' ? 'Pemasukan Tercatat (AI)' : 'Pengeluaran Tercatat (AI)')
       : undefined;
     await sendTelegram(chatId, formatTxCard(txObj, refreshed, catList, alertText, heading), buildTxKeyboard(txObj));
+    return new Response('ok');
+  }
+
+  if (parsedRes.error) {
+    await sendTelegram(chatId, `❌ ${parsedRes.error}`);
     return new Response('ok');
   }
 
