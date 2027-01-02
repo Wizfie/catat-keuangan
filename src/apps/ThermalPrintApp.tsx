@@ -161,9 +161,14 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     void handleSyncCloudHistory();
   }, [handleSyncCloudHistory]);
 
-  const [data, setData] = useState<ThermalReceiptData>(() =>
-    createEmptyThermalData('bill', loadShopProfile().defaultAdminFee)
-  );
+  const [data, setData] = useState<ThermalReceiptData>(() => {
+    const initProf = loadShopProfile();
+    return createEmptyThermalData(
+      'bill',
+      initProf.defaultAdminFee,
+      initProf.includeReceiptAdminInTotal !== false
+    );
+  });
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [showRefImage, setShowRefImage] = useState(true);
 
@@ -261,7 +266,17 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
       const detail = (ev as CustomEvent<CloudUserSettings>).detail;
       if (detail?.thermalProfile) {
         skipNextProfileCloudSyncRef.current = true;
-        setProfile(detail.thermalProfile);
+        const remoteProf = detail.thermalProfile;
+        setProfile(remoteProf);
+        setData((d) => {
+          const isPristine = d.billAmount === 0 && d.items.every((it) => !it.name.trim() && it.price === 0);
+          if (!isPristine) return d;
+          return {
+            ...d,
+            adminFee: Math.max(0, remoteProf.defaultAdminFee || 0),
+            includeReceiptAdminInTotal: remoteProf.includeReceiptAdminInTotal !== false,
+          };
+        });
       }
     };
     window.addEventListener(USER_SETTINGS_UPDATED_EVENT, onRemoteSettings);
@@ -270,7 +285,17 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
       void pullUserSettingsFromCloud().then((res) => {
         if (res.ok && res.exists && res.data?.thermalProfile) {
           skipNextProfileCloudSyncRef.current = true;
-          setProfile(res.data.thermalProfile);
+          const remoteProf = res.data.thermalProfile;
+          setProfile(remoteProf);
+          setData((d) => {
+            const isPristine = d.billAmount === 0 && d.items.every((it) => !it.name.trim() && it.price === 0);
+            if (!isPristine) return d;
+            return {
+              ...d,
+              adminFee: Math.max(0, remoteProf.defaultAdminFee || 0),
+              includeReceiptAdminInTotal: remoteProf.includeReceiptAdminInTotal !== false,
+            };
+          });
         }
       });
     }
@@ -415,6 +440,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         const parsed = await parseScreenshotForThermal(file, {
           geminiApiKey: geminiKey,
           defaultAdminFee: profile.defaultAdminFee,
+          includeReceiptAdminInTotal: profile.includeReceiptAdminInTotal !== false,
           onProgress: (pct, msg) => {
             setScanProgress(pct);
             setScanStatus(msg);
@@ -441,7 +467,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         setScanProgress(0);
       }
     },
-    [geminiKey, mode, profile.defaultAdminFee]
+    [geminiKey, mode, profile.defaultAdminFee, profile.includeReceiptAdminInTotal]
   );
 
   useEffect(() => {
@@ -810,7 +836,13 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
   };
 
   const handleReset = () => {
-    setData(createEmptyThermalData(data.kind, profile.defaultAdminFee));
+    setData(
+      createEmptyThermalData(
+        data.kind,
+        profile.defaultAdminFee,
+        profile.includeReceiptAdminInTotal !== false
+      )
+    );
     setPreviewUrl(null);
     setScanStatus(null);
     setScanError(null);
@@ -1402,17 +1434,22 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                         </div>
                         <div>
                           <label className={labelCls}>
-                            Biaya Admin Default (otomatis override biaya admin di struk)
+                            Biaya Admin Default (otomatis dipakai di struk)
                           </label>
                           <CurrencyInput
                             zeroAsEmpty
                             value={profile.defaultAdminFee}
-                            onChangeDigits={(digits) =>
+                            onChangeDigits={(digits) => {
+                              const nextDef = Math.max(0, Math.round(Number(digits) || 0));
                               setProfile((p) => ({
                                 ...p,
-                                defaultAdminFee: Math.max(0, Math.round(Number(digits) || 0)),
-                              }))
-                            }
+                                defaultAdminFee: nextDef,
+                              }));
+                              setData((d) => ({
+                                ...d,
+                                adminFee: nextDef,
+                              }));
+                            }}
                             placeholder="Mis. 2.500"
                             className={`${inputCls} text-right tabular-nums`}
                           />
@@ -1779,6 +1816,55 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                             className={`${inputCls} text-right tabular-nums`}
                           />
                         </div>
+                      </div>
+
+                      {/* Include Scanned Receipt Admin Fee into Tagihan/Total */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2">
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(data.includeReceiptAdminInTotal)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setProfile((p) => ({ ...p, includeReceiptAdminInTotal: checked }));
+                              setData((d) => {
+                                const rAdmin = Math.max(0, d.receiptAdminFee ?? 0);
+                                const defAdmin = Math.max(0, profile.defaultAdminFee || 0);
+                                const nextAdmin = checked
+                                  ? defAdmin > 0
+                                    ? defAdmin
+                                    : d.adminFee === rAdmin
+                                      ? 0
+                                      : d.adminFee
+                                  : defAdmin > 0
+                                    ? defAdmin
+                                    : d.adminFee === 0 && rAdmin > 0
+                                      ? rAdmin
+                                      : d.adminFee;
+                                return {
+                                  ...d,
+                                  includeReceiptAdminInTotal: checked,
+                                  adminFee: nextAdmin,
+                                };
+                              });
+                            }}
+                            className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                          />
+                          <span>Include biaya admin struk ke Total</span>
+                          <InfoTooltip
+                            align="left"
+                            text="Jika dicentang dan hasil scan struk memiliki biaya admin bawaan, nominal admin struk digabung ke Tagihan/Subtotal lalu Biaya Admin memakai nominal default yang sudah di-set."
+                          />
+                        </label>
+                        {(data.receiptAdminFee ?? 0) > 0 ? (
+                          <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
+                            Admin struk: {formatIDR(data.receiptAdminFee ?? 0)}
+                          </span>
+                        ) : profile.defaultAdminFee > 0 ? (
+                          <span className="text-[10px] text-zinc-500 tabular-nums">
+                            Default: {formatIDR(profile.defaultAdminFee)}
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Quick Admin Fee Presets */}

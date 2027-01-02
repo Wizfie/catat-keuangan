@@ -241,6 +241,21 @@ describe('Thermal PPOB / Bill Parser', () => {
     const resNoDefault = parseMarketplaceTextToThermal(ocr, 'aetra.jpg', 0);
     expect(resNoDefault.adminFee).toBe(1000);
     expect(computeThermalTotals(resNoDefault).grandTotal).toBe(191717);
+
+    // When includeReceiptAdminInTotal is checked: receipt admin (1.000) folds into Tagihan (191.717),
+    // and Biaya Admin takes preset defaultAdminFee (2.500) -> Total = 194.217
+    const resIncluded = parseMarketplaceTextToThermal(ocr, 'aetra.jpg', 2500, true);
+    expect(resIncluded.billAmount).toBe(190717);
+    expect(resIncluded.receiptAdminFee).toBe(1000);
+    expect(resIncluded.adminFee).toBe(2500);
+    expect(computeThermalTotals(resIncluded).subtotal).toBe(191717);
+    expect(computeThermalTotals(resIncluded).grandTotal).toBe(194217);
+
+    // When defaultAdminFee is 0 AND includeReceiptAdminInTotal is true -> no double-counting
+    const resIncludedZeroDefault = parseMarketplaceTextToThermal(ocr, 'aetra.jpg', 0, true);
+    expect(resIncludedZeroDefault.adminFee).toBe(0);
+    expect(computeThermalTotals(resIncludedZeroDefault).subtotal).toBe(191717);
+    expect(computeThermalTotals(resIncludedZeroDefault).grandTotal).toBe(191717);
   });
 
   it('parses Tagihan PLN with wrapped name and applies default admin fee if missing', () => {
@@ -276,6 +291,13 @@ describe('Thermal PPOB / Bill Parser', () => {
       ['Nama', 'MUSHOLLA AL-ISTIQOMAH'],
       ['BL/TH', 'DES26'],
     ]);
+
+    // When includeReceiptAdminInTotal is true, infers the Rp 1.000 receipt admin gap (69.886 - 68.886)
+    const resIncluded = parseMarketplaceTextToThermal(ocr, 'pln.jpg', 2500, true);
+    expect(resIncluded.receiptAdminFee).toBe(1000);
+    expect(resIncluded.adminFee).toBe(2500);
+    expect(computeThermalTotals(resIncluded).subtotal).toBe(69886);
+    expect(computeThermalTotals(resIncluded).grandTotal).toBe(72386);
   });
 
   it('auto-prunes thermal receipt history older than 1 year (365 days)', () => {

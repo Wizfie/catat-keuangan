@@ -19,6 +19,7 @@ export interface ThermalShopProfile {
   phone: string;
   footer: string;
   defaultAdminFee: number;
+  includeReceiptAdminInTotal?: boolean;
   boldAll: boolean;
   showHeader: boolean;
   showPlatform: boolean;
@@ -62,6 +63,10 @@ export interface ThermalReceiptData {
   items: ThermalReceiptItem[];
   /** Base bill amount (used in `bill` mode) */
   billAmount: number;
+  /** Original admin/service fee detected on the scanned receipt (e.g. Shopee/bank fee) */
+  receiptAdminFee?: number;
+  /** When true, folds `receiptAdminFee` into Tagihan/Subtotal while `adminFee` uses the shop preset */
+  includeReceiptAdminInTotal?: boolean;
   /** Admin / Loket fee (editable + quick add) */
   adminFee: number;
   shippingFee: number;
@@ -123,6 +128,7 @@ export const DEFAULT_SHOP_PROFILE: ThermalShopProfile = {
   phone: '',
   footer: 'Terima kasih sudah berbelanja!',
   defaultAdminFee: 0,
+  includeReceiptAdminInTotal: true,
   boldAll: true,
   showHeader: true,
   showPlatform: false,
@@ -139,7 +145,8 @@ function makeId(prefix = 'id') {
 
 export function createEmptyThermalData(
   kind: ThermalReceiptKind = 'bill',
-  defaultAdminFee = 0
+  defaultAdminFee = 0,
+  includeReceiptAdminInTotal = true
 ): ThermalReceiptData {
   return {
     kind,
@@ -166,6 +173,8 @@ export function createEmptyThermalData(
         ? [{ id: makeId('ti'), name: '', qty: 1, price: 0, bold: false }]
         : [],
     billAmount: 0,
+    receiptAdminFee: 0,
+    includeReceiptAdminInTotal,
     adminFee: Math.max(0, defaultAdminFee),
     shippingFee: 0,
     discount: 0,
@@ -191,6 +200,8 @@ export function normalizeThermalData(raw: Partial<ThermalReceiptData>): ThermalR
     detailRows: Array.isArray(raw.detailRows) ? raw.detailRows : base.detailRows,
     items: Array.isArray(raw.items) ? raw.items : base.items,
     billAmount: Number(raw.billAmount) || 0,
+    receiptAdminFee: Math.max(0, Number(raw.receiptAdminFee) || 0),
+    includeReceiptAdminInTotal: Boolean(raw.includeReceiptAdminInTotal),
     adminFee: Number(raw.adminFee ?? (raw as { serviceFee?: number }).serviceFee) || 0,
     shippingFee: Number(raw.shippingFee) || 0,
     discount: Number(raw.discount) || 0,
@@ -274,6 +285,8 @@ export function getThermalEntryFingerprint(entry: ThermalHistoryEntry): string {
     norm(d.customerAddress),
     norm(d.courier),
     Math.round(d.billAmount || 0),
+    Math.round(d.receiptAdminFee || 0),
+    Boolean(d.includeReceiptAdminInTotal),
     Math.round(d.adminFee || 0),
     Math.round(d.shippingFee || 0),
     Math.round(d.discount || 0),
@@ -389,19 +402,23 @@ export function compressImageForHistory(dataUrl: string, maxWidth = 480): Promis
 }
 
 export function computeThermalTotals(data: ThermalReceiptData) {
-  const subtotal =
+  const baseSubtotal =
     data.kind === 'bill'
       ? Math.max(0, data.billAmount)
       : data.items.reduce(
           (sum, item) => sum + Math.max(0, item.qty) * Math.max(0, item.price),
           0
         );
+  const includedReceiptAdmin = data.includeReceiptAdminInTotal
+    ? Math.max(0, Math.round(data.receiptAdminFee || 0))
+    : 0;
+  const subtotal = baseSubtotal + includedReceiptAdmin;
   const computed = Math.max(
     0,
     subtotal + Math.max(0, data.adminFee) + Math.max(0, data.shippingFee) - Math.max(0, data.discount)
   );
   const grandTotal = data.autoTotal ? computed : Math.max(0, data.manualTotal);
-  return { subtotal, grandTotal, computed };
+  return { subtotal, baseSubtotal, includedReceiptAdmin, grandTotal, computed };
 }
 
 function escapeHtml(text: string): string {
@@ -579,7 +596,8 @@ function extractItemsFromLines(lines: string[]): ThermalReceiptItem[] {
 export function parseMarketplaceTextToThermal(
   rawText: string,
   fileName = '',
-  defaultAdminFee = 0
+  defaultAdminFee = 0,
+  includeReceiptAdminInTotal = false
 ): ThermalReceiptData {
   const lines = rawText
     .split(/\r?\n/)
@@ -612,7 +630,8 @@ export function parseMarketplaceTextToThermal(
     /\b(?:biaya\s*admin|biaya\s*layanan|biaya\s*penanganan|admin)\b/i
   );
   const presetAdmin = Math.max(0, Math.round(defaultAdminFee));
-  const adminFee = presetAdmin > 0 ? presetAdmin : parsedAdmin;
+  const resolveEffectiveAdmin = (receiptAdmin: number) =>
+    presetAdmin > 0 ? presetAdmin : includeReceiptAdminInTotal ? 0 : receiptAdmin;
 
   // PPOB / Bill Mode (AETRA, PDAM, PLN, BPJS, Internet, etc.) — deduplicates redundant rows!
   if (isBillReceipt(rawText)) {
@@ -662,6 +681,15 @@ export function parseMarketplaceTextToThermal(
       billAmount = parsedAdmin > 0 && printedTotal > parsedAdmin ? printedTotal - parsedAdmin : printedTotal;
     }
 
+    const receiptAdminFee =
+      parsedAdmin > 0
+        ? parsedAdmin
+        : billAmount > 0 && printedTotal > billAmount && printedTotal - billAmount <= 50_000
+          ? printedTotal - billAmount
+          : 0;
+    const adminFee = resolveEffectiveAdmin(receiptAdminFee);
+    const includedReceiptAdmin = includeReceiptAdminInTotal ? receiptAdminFee : 0;
+
     const detailRows: ThermalDetailRow[] = [];
     if (idpel) {
       const label = /\bpln\b|idpel/i.test(rawText) ? 'IDPEL' : 'No. Pelanggan';
@@ -700,10 +728,15 @@ export function parseMarketplaceTextToThermal(
       detailRows,
       items: [],
       billAmount,
+      receiptAdminFee,
+      includeReceiptAdminInTotal,
       adminFee,
       shippingFee: 0,
       discount: 0,
-      manualTotal: presetAdmin > 0 ? billAmount + adminFee : (printedTotal || billAmount + adminFee),
+      manualTotal:
+        presetAdmin > 0 || includeReceiptAdminInTotal
+          ? billAmount + includedReceiptAdmin + adminFee
+          : printedTotal || billAmount + adminFee,
       autoTotal: true,
       boldTitle: true,
       boldTotal: true,
@@ -752,8 +785,10 @@ export function parseMarketplaceTextToThermal(
           },
         ];
 
+  const orderAdminFee = resolveEffectiveAdmin(parsedAdmin);
+  const orderIncludedAdmin = includeReceiptAdminInTotal ? parsedAdmin : 0;
   const itemsSum = items.reduce((s, it) => s + it.qty * it.price, 0);
-  const computed = Math.max(0, itemsSum + adminFee + shippingFee - discount);
+  const computed = Math.max(0, itemsSum + orderIncludedAdmin + orderAdminFee + shippingFee - discount);
 
   return {
     kind: 'order',
@@ -770,10 +805,12 @@ export function parseMarketplaceTextToThermal(
     detailRows: [],
     items,
     billAmount: 0,
-    adminFee,
+    receiptAdminFee: parsedAdmin,
+    includeReceiptAdminInTotal,
+    adminFee: orderAdminFee,
     shippingFee,
     discount,
-    manualTotal: presetAdmin > 0 ? computed : (totalAmount || computed),
+    manualTotal: presetAdmin > 0 || includeReceiptAdminInTotal ? computed : (totalAmount || computed),
     autoTotal: true,
     boldTitle: true,
     boldTotal: true,
@@ -838,6 +875,7 @@ export async function parseScreenshotForThermal(
   options: {
     geminiApiKey?: string;
     defaultAdminFee?: number;
+    includeReceiptAdminInTotal?: boolean;
     onProgress?: (pct: number, status: string) => void;
   }
 ): Promise<ThermalReceiptData> {
@@ -847,6 +885,7 @@ export async function parseScreenshotForThermal(
   }
 
   const fallbackAdmin = Math.max(0, options.defaultAdminFee ?? 0);
+  const includeReceiptAdmin = Boolean(options.includeReceiptAdminInTotal);
   const mapParsedThermal = (
     parsed: {
       kind?: ThermalReceiptKind;
@@ -872,7 +911,6 @@ export async function parseScreenshotForThermal(
     engineLabel?: string
   ): ThermalReceiptData => {
     const parsedAdmin = Math.max(0, Math.round(Number(parsed.admin_fee) || 0));
-    const effectiveAdmin = fallbackAdmin > 0 ? fallbackAdmin : parsedAdmin;
     const shippingFee = Math.max(0, Math.round(Number(parsed.shipping_fee) || 0));
     const discount = Math.max(0, Math.round(Number(parsed.discount) || 0));
     const parsedTotal = Math.max(0, Math.round(Number(parsed.total_amount) || 0));
@@ -892,6 +930,15 @@ export async function parseScreenshotForThermal(
             ? parsedTotal - parsedAdmin
             : parsedTotal
           : 0;
+    const receiptAdminFee =
+      parsedAdmin > 0
+        ? parsedAdmin
+        : kind === 'bill' && billAmount > 0 && parsedTotal > billAmount && parsedTotal - billAmount <= 50_000
+          ? parsedTotal - billAmount
+          : 0;
+    const effectiveAdmin =
+      fallbackAdmin > 0 ? fallbackAdmin : includeReceiptAdmin ? 0 : receiptAdminFee;
+    const includedReceiptAdmin = includeReceiptAdmin ? receiptAdminFee : 0;
     const parsedItems: ThermalReceiptItem[] = (parsed.items ?? []).map((it, idx) => ({
       id: makeId('ti'),
       name: it.name || `Item ${idx + 1}`,
@@ -912,9 +959,10 @@ export async function parseScreenshotForThermal(
           ]
         : parsedItems;
     const subtotal =
-      kind === 'bill'
+      (kind === 'bill'
         ? billAmount
-        : items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.price), 0);
+        : items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.price), 0)) +
+      includedReceiptAdmin;
     const computedTotal = Math.max(0, subtotal + effectiveAdmin + shippingFee - discount);
 
     return {
@@ -935,10 +983,12 @@ export async function parseScreenshotForThermal(
           : detailRows,
       items,
       billAmount,
+      receiptAdminFee,
+      includeReceiptAdminInTotal: includeReceiptAdmin,
       adminFee: effectiveAdmin,
       shippingFee,
       discount,
-      manualTotal: fallbackAdmin > 0 ? computedTotal : (parsedTotal || computedTotal),
+      manualTotal: fallbackAdmin > 0 || includeReceiptAdmin ? computedTotal : (parsedTotal || computedTotal),
       autoTotal: true,
       boldTitle: true,
       boldTotal: true,
@@ -1008,7 +1058,7 @@ export async function parseScreenshotForThermal(
   }
 
   const ocrText = await runTesseractOcr(file, options.onProgress);
-  return parseMarketplaceTextToThermal(ocrText, file.name, fallbackAdmin);
+  return parseMarketplaceTextToThermal(ocrText, file.name, fallbackAdmin, includeReceiptAdmin);
 }
 
 function padPair(left: string, right: string, cols: number): string {
