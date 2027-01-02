@@ -298,6 +298,18 @@ describe('Thermal PPOB / Bill Parser', () => {
     expect(resIncluded.adminFee).toBe(2500);
     expect(computeThermalTotals(resIncluded).subtotal).toBe(69886);
     expect(computeThermalTotals(resIncluded).grandTotal).toBe(72386);
+
+    // When ignoreDiscount is true, voucher/discount does not reduce grandTotal
+    const ocrWithVoucher = `${ocr}\nVoucher Shopee\nRp5.000`;
+    const resWithDiscount = parseMarketplaceTextToThermal(ocrWithVoucher, 'pln.jpg', 2500, true, false);
+    expect(resWithDiscount.discount).toBe(5000);
+    expect(computeThermalTotals(resWithDiscount).effectiveDiscount).toBe(5000);
+    expect(computeThermalTotals(resWithDiscount).grandTotal).toBe(67386);
+
+    const resIgnoreDiscount = parseMarketplaceTextToThermal(ocrWithVoucher, 'pln.jpg', 2500, true, true);
+    expect(resIgnoreDiscount.discount).toBe(5000);
+    expect(computeThermalTotals(resIgnoreDiscount).effectiveDiscount).toBe(0);
+    expect(computeThermalTotals(resIgnoreDiscount).grandTotal).toBe(72386);
   });
 
   it('auto-prunes thermal receipt history older than 1 year (365 days)', () => {

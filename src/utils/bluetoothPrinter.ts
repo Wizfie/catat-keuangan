@@ -213,7 +213,7 @@ export function encodeThermalEscPos(
   const cols = width === '58' ? 32 : 48;
   const sep = '-'.repeat(cols);
   const dbl = '='.repeat(cols);
-  const { subtotal, grandTotal } = computeThermalTotals(data);
+  const { subtotal, effectiveDiscount, grandTotal } = computeThermalTotals(data);
   const bAll = profile.boldAll;
   const encoder = new TextEncoder();
   const bytes: number[] = [];
@@ -322,8 +322,8 @@ export function encodeThermalEscPos(
   if (data.adminFee > 0) {
     for (const l of formatPairLines('Biaya Admin', `Rp${formatNumber(data.adminFee)}`, cols)) pushText(l);
   }
-  if (data.discount > 0) {
-    for (const l of formatPairLines('Diskon/Voucher', `-Rp${formatNumber(data.discount)}`, cols)) pushText(l);
+  if (effectiveDiscount > 0) {
+    for (const l of formatPairLines('Diskon/Voucher', `-Rp${formatNumber(effectiveDiscount)}`, cols)) pushText(l);
   }
 
   setBold(bAll);
@@ -409,7 +409,7 @@ function renderThermalPngCanvas(
     : fontSize === 'sm' ? 19 : fontSize === 'lg' ? 25 : 22;
   const lineH = Math.round(baseFont * 1.4);
   const bAll = profile.boldAll;
-  const { subtotal, grandTotal } = computeThermalTotals(data);
+  const { subtotal, effectiveDiscount, grandTotal } = computeThermalTotals(data);
 
   type DrawOp =
     | { type: 'text'; text: string; align: 'left' | 'center'; bold: boolean; size?: number }
@@ -471,7 +471,7 @@ function renderThermalPngCanvas(
 
   if (data.shippingFee > 0) ops.push({ type: 'pair', left: 'Ongkir', right: `Rp${formatNumber(data.shippingFee)}`, bold: data.boldAmounts || bAll });
   if (data.adminFee > 0) ops.push({ type: 'pair', left: 'Biaya Admin', right: `Rp${formatNumber(data.adminFee)}`, bold: data.boldAmounts || bAll });
-  if (data.discount > 0) ops.push({ type: 'pair', left: 'Diskon/Voucher', right: `-Rp${formatNumber(data.discount)}`, bold: data.boldAmounts || bAll });
+  if (effectiveDiscount > 0) ops.push({ type: 'pair', left: 'Diskon/Voucher', right: `-Rp${formatNumber(effectiveDiscount)}`, bold: data.boldAmounts || bAll });
 
   ops.push({ type: 'hr', solid: true });
   ops.push({ type: 'pair', left: 'TOTAL BAYAR', right: `Rp${formatNumber(grandTotal)}`, bold: data.boldTotal || bAll, size: baseFont + 4 });

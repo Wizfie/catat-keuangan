@@ -6,12 +6,13 @@ File ini menyimpan ringkasan progres, keputusan penting, dan langkah berikutnya 
 
 ---
 
-## 2027-01-02 — Cetak Struk: Checkbox Include Biaya Admin Struk ke Total
+## 2027-01-02 — Cetak Struk: Checkbox Include Biaya Admin Struk & Ignore Diskon
 - **Status:** Selesai (`npm test` 41/41 & `npm run build` lulus)
-- **Perubahan (3 file):**
-  - **`src/utils/thermalReceipt.ts`:** menambahkan `receiptAdminFee` & `includeReceiptAdminInTotal` pada `ThermalReceiptData` dan `ThermalShopProfile` (default `true`, ikut sync lewat `userSettingsSync`). Saat dicentang, biaya admin bawaan hasil scan (termasuk selisih `Total Tagihan - Tagihan Pokok` bila struk tidak menulis baris Biaya Admin terpisah) otomatis di-include-kan ke `Tagihan` / `Subtotal` (sehingga otomatis konsisten di Preview, Print Thermal, Bluetooth ESC/POS, Share PNG, dan Plain Text), lalu baris `Biaya Admin` mengambil nominal `Biaya Admin Default` yang sudah di-set tanpa *double-counting* saat default = 0.
-  - **`src/apps/ThermalPrintApp.tsx`:** menambahkan checkbox **`Include biaya admin struk ke Total`** dengan `InfoTooltip` dan badge `Admin struk: Rp ...` tepat pada area Biaya Admin, serta menjaga sinkronisasi otomatis `data.adminFee` saat `Biaya Admin Default` diubah di Profil Toko atau baru selesai sync dari cloud.
-  - **`src/utils/__tests__/finance.test.ts`:** menambahkan unit test untuk kasus AETRA (admin struk eksplisit), PLN (selisih total implisit), dan default admin = 0 (anti double-count).
+- **Perubahan (4 file):**
+  - **`src/utils/thermalReceipt.ts`:** menambahkan `receiptAdminFee`, `includeReceiptAdminInTotal`, dan `ignoreDiscount` pada `ThermalReceiptData` dan `ThermalShopProfile` (default keduanya `true`, ikut sync lintas device lewat `userSettingsSync`). Saat `includeReceiptAdminInTotal` dicentang, biaya admin bawaan hasil scan digabung ke `Tagihan`/`Subtotal` lalu `Biaya Admin` mengambil `Biaya Admin Default`; saat `ignoreDiscount` dicentang, `effectiveDiscount = 0` sehingga diskon/voucher tidak memotong `TOTAL BAYAR` dan tidak tampil di struk.
+  - **`src/utils/bluetoothPrinter.ts`:** menyelaraskan cetak Bluetooth ESC/POS & render PNG canvas agar memakai `effectiveDiscount` dari `computeThermalTotals`.
+  - **`src/apps/ThermalPrintApp.tsx`:** menambahkan checkbox **`Include biaya admin struk ke Total`** dan **`Ignore diskon / voucher`** lengkap dengan `InfoTooltip` dan badge nominal hasil scan di area Biaya Admin / Diskon, serta sinkronisasi otomatis `data.adminFee` saat `Biaya Admin Default` berubah.
+  - **`src/utils/__tests__/finance.test.ts`:** menambahkan unit test untuk kasus AETRA, PLN, anti double-count default admin = 0, dan `ignoreDiscount`.
 - **Next Steps:**
   - Commit dan push ke GitHub agar Cloudflare Pages men-deploy versi terbaru `thermal.html`.
 

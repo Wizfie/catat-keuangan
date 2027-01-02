@@ -166,7 +166,8 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
     return createEmptyThermalData(
       'bill',
       initProf.defaultAdminFee,
-      initProf.includeReceiptAdminInTotal !== false
+      initProf.includeReceiptAdminInTotal !== false,
+      initProf.ignoreDiscount !== false
     );
   });
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -275,6 +276,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
             ...d,
             adminFee: Math.max(0, remoteProf.defaultAdminFee || 0),
             includeReceiptAdminInTotal: remoteProf.includeReceiptAdminInTotal !== false,
+            ignoreDiscount: remoteProf.ignoreDiscount !== false,
           };
         });
       }
@@ -441,6 +443,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
           geminiApiKey: geminiKey,
           defaultAdminFee: profile.defaultAdminFee,
           includeReceiptAdminInTotal: profile.includeReceiptAdminInTotal !== false,
+          ignoreDiscount: profile.ignoreDiscount !== false,
           onProgress: (pct, msg) => {
             setScanProgress(pct);
             setScanStatus(msg);
@@ -467,7 +470,7 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
         setScanProgress(0);
       }
     },
-    [geminiKey, mode, profile.defaultAdminFee, profile.includeReceiptAdminInTotal]
+    [geminiKey, mode, profile.defaultAdminFee, profile.includeReceiptAdminInTotal, profile.ignoreDiscount]
   );
 
   useEffect(() => {
@@ -840,7 +843,8 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
       createEmptyThermalData(
         data.kind,
         profile.defaultAdminFee,
-        profile.includeReceiptAdminInTotal !== false
+        profile.includeReceiptAdminInTotal !== false,
+        profile.ignoreDiscount !== false
       )
     );
     setPreviewUrl(null);
@@ -1802,7 +1806,9 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                           </div>
                         )}
                         <div>
-                          <label className={labelCls}>Diskon / Voucher (Rp)</label>
+                          <label className={labelCls}>
+                            Diskon / Voucher (Rp){data.ignoreDiscount ? ' · diabaikan' : ''}
+                          </label>
                           <CurrencyInput
                             zeroAsEmpty
                             value={data.discount}
@@ -1813,58 +1819,87 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                               }))
                             }
                             placeholder="0"
-                            className={`${inputCls} text-right tabular-nums`}
+                            className={`${inputCls} text-right tabular-nums ${
+                              data.ignoreDiscount ? 'opacity-60 line-through' : ''
+                            }`}
                           />
                         </div>
                       </div>
 
-                      {/* Include Scanned Receipt Admin Fee into Tagihan/Total */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2">
-                        <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(data.includeReceiptAdminInTotal)}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setProfile((p) => ({ ...p, includeReceiptAdminInTotal: checked }));
-                              setData((d) => {
-                                const rAdmin = Math.max(0, d.receiptAdminFee ?? 0);
-                                const defAdmin = Math.max(0, profile.defaultAdminFee || 0);
-                                const nextAdmin = checked
-                                  ? defAdmin > 0
-                                    ? defAdmin
-                                    : d.adminFee === rAdmin
-                                      ? 0
-                                      : d.adminFee
-                                  : defAdmin > 0
-                                    ? defAdmin
-                                    : d.adminFee === 0 && rAdmin > 0
-                                      ? rAdmin
-                                      : d.adminFee;
-                                return {
-                                  ...d,
-                                  includeReceiptAdminInTotal: checked,
-                                  adminFee: nextAdmin,
-                                };
-                              });
-                            }}
-                            className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
-                          />
-                          <span>Include biaya admin struk ke Total</span>
-                          <InfoTooltip
-                            align="left"
-                            text="Jika dicentang dan hasil scan struk memiliki biaya admin bawaan, nominal admin struk digabung ke Tagihan/Subtotal lalu Biaya Admin memakai nominal default yang sudah di-set."
-                          />
-                        </label>
-                        {(data.receiptAdminFee ?? 0) > 0 ? (
-                          <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
-                            Admin struk: {formatIDR(data.receiptAdminFee ?? 0)}
-                          </span>
-                        ) : profile.defaultAdminFee > 0 ? (
-                          <span className="text-[10px] text-zinc-500 tabular-nums">
-                            Default: {formatIDR(profile.defaultAdminFee)}
-                          </span>
-                        ) : null}
+                      {/* Receipt Admin & Discount Checkboxes */}
+                      <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(data.includeReceiptAdminInTotal)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setProfile((p) => ({ ...p, includeReceiptAdminInTotal: checked }));
+                                setData((d) => {
+                                  const rAdmin = Math.max(0, d.receiptAdminFee ?? 0);
+                                  const defAdmin = Math.max(0, profile.defaultAdminFee || 0);
+                                  const nextAdmin = checked
+                                    ? defAdmin > 0
+                                      ? defAdmin
+                                      : d.adminFee === rAdmin
+                                        ? 0
+                                        : d.adminFee
+                                    : defAdmin > 0
+                                      ? defAdmin
+                                      : d.adminFee === 0 && rAdmin > 0
+                                        ? rAdmin
+                                        : d.adminFee;
+                                  return {
+                                    ...d,
+                                    includeReceiptAdminInTotal: checked,
+                                    adminFee: nextAdmin,
+                                  };
+                                });
+                              }}
+                              className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                            />
+                            <span>Include biaya admin struk ke Total</span>
+                            <InfoTooltip
+                              align="left"
+                              text="Jika dicentang dan hasil scan struk memiliki biaya admin bawaan, nominal admin struk digabung ke Tagihan/Subtotal lalu Biaya Admin memakai nominal default yang sudah di-set."
+                            />
+                          </label>
+                          {(data.receiptAdminFee ?? 0) > 0 ? (
+                            <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
+                              Admin struk: {formatIDR(data.receiptAdminFee ?? 0)}
+                            </span>
+                          ) : profile.defaultAdminFee > 0 ? (
+                            <span className="text-[10px] text-zinc-500 tabular-nums">
+                              Default: {formatIDR(profile.defaultAdminFee)}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-2">
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-zinc-700">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(data.ignoreDiscount)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setProfile((p) => ({ ...p, ignoreDiscount: checked }));
+                                setData((d) => ({ ...d, ignoreDiscount: checked }));
+                              }}
+                              className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-600"
+                            />
+                            <span>Ignore diskon / voucher</span>
+                            <InfoTooltip
+                              align="left"
+                              text="Jika dicentang, diskon/voucher/koin pada struk diabaikan agar tidak memotong Total Bayar pelanggan dan tidak tampil di struk."
+                            />
+                          </label>
+                          {data.discount > 0 && (
+                            <span className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 tabular-nums">
+                              Diskon struk: {formatIDR(data.discount)}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Quick Admin Fee Presets */}
@@ -2230,14 +2265,14 @@ export function ThermalPrintApp({ embedded = false }: { embedded?: boolean } = {
                             <span className="whitespace-nowrap">Rp{formatNumber(data.adminFee)}</span>
                           </div>
                         )}
-                        {data.discount > 0 && (
+                        {totals.effectiveDiscount > 0 && (
                           <div
                             className={`flex justify-between gap-2 tabular-nums ${
                               data.boldAmounts || bAll ? 'font-extrabold' : ''
                             }`}
                           >
                             <span>Diskon/Voucher</span>
-                            <span className="whitespace-nowrap">-Rp{formatNumber(data.discount)}</span>
+                            <span className="whitespace-nowrap">-Rp{formatNumber(totals.effectiveDiscount)}</span>
                           </div>
                         )}
                         <div className="my-1.5 border-t-2 border-black" />

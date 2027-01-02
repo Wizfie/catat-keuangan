@@ -20,6 +20,7 @@ export interface ThermalShopProfile {
   footer: string;
   defaultAdminFee: number;
   includeReceiptAdminInTotal?: boolean;
+  ignoreDiscount?: boolean;
   boldAll: boolean;
   showHeader: boolean;
   showPlatform: boolean;
@@ -71,6 +72,8 @@ export interface ThermalReceiptData {
   adminFee: number;
   shippingFee: number;
   discount: number;
+  /** When true, ignores discount/voucher so it does not reduce TOTAL BAYAR or appear on the printed receipt */
+  ignoreDiscount?: boolean;
   manualTotal: number;
   autoTotal: boolean;
   boldTitle: boolean;
@@ -129,6 +132,7 @@ export const DEFAULT_SHOP_PROFILE: ThermalShopProfile = {
   footer: 'Terima kasih sudah berbelanja!',
   defaultAdminFee: 0,
   includeReceiptAdminInTotal: true,
+  ignoreDiscount: true,
   boldAll: true,
   showHeader: true,
   showPlatform: false,
@@ -146,7 +150,8 @@ function makeId(prefix = 'id') {
 export function createEmptyThermalData(
   kind: ThermalReceiptKind = 'bill',
   defaultAdminFee = 0,
-  includeReceiptAdminInTotal = true
+  includeReceiptAdminInTotal = true,
+  ignoreDiscount = true
 ): ThermalReceiptData {
   return {
     kind,
@@ -178,6 +183,7 @@ export function createEmptyThermalData(
     adminFee: Math.max(0, defaultAdminFee),
     shippingFee: 0,
     discount: 0,
+    ignoreDiscount,
     manualTotal: 0,
     autoTotal: true,
     boldTitle: true,
@@ -205,6 +211,7 @@ export function normalizeThermalData(raw: Partial<ThermalReceiptData>): ThermalR
     adminFee: Number(raw.adminFee ?? (raw as { serviceFee?: number }).serviceFee) || 0,
     shippingFee: Number(raw.shippingFee) || 0,
     discount: Number(raw.discount) || 0,
+    ignoreDiscount: Boolean(raw.ignoreDiscount),
     manualTotal: Number(raw.manualTotal) || 0,
     boldTitle: raw.boldTitle ?? true,
     boldTotal: raw.boldTotal ?? true,
@@ -290,6 +297,7 @@ export function getThermalEntryFingerprint(entry: ThermalHistoryEntry): string {
     Math.round(d.adminFee || 0),
     Math.round(d.shippingFee || 0),
     Math.round(d.discount || 0),
+    Boolean(d.ignoreDiscount),
     Boolean(d.autoTotal),
     d.autoTotal ? 0 : Math.round(d.manualTotal || 0),
     norm(d.note),
@@ -413,12 +421,13 @@ export function computeThermalTotals(data: ThermalReceiptData) {
     ? Math.max(0, Math.round(data.receiptAdminFee || 0))
     : 0;
   const subtotal = baseSubtotal + includedReceiptAdmin;
+  const effectiveDiscount = data.ignoreDiscount ? 0 : Math.max(0, data.discount);
   const computed = Math.max(
     0,
-    subtotal + Math.max(0, data.adminFee) + Math.max(0, data.shippingFee) - Math.max(0, data.discount)
+    subtotal + Math.max(0, data.adminFee) + Math.max(0, data.shippingFee) - effectiveDiscount
   );
   const grandTotal = data.autoTotal ? computed : Math.max(0, data.manualTotal);
-  return { subtotal, baseSubtotal, includedReceiptAdmin, grandTotal, computed };
+  return { subtotal, baseSubtotal, includedReceiptAdmin, effectiveDiscount, grandTotal, computed };
 }
 
 function escapeHtml(text: string): string {
@@ -597,7 +606,8 @@ export function parseMarketplaceTextToThermal(
   rawText: string,
   fileName = '',
   defaultAdminFee = 0,
-  includeReceiptAdminInTotal = false
+  includeReceiptAdminInTotal = false,
+  ignoreDiscount = false
 ): ThermalReceiptData {
   const lines = rawText
     .split(/\r?\n/)
@@ -630,6 +640,7 @@ export function parseMarketplaceTextToThermal(
     /\b(?:biaya\s*admin|biaya\s*layanan|biaya\s*penanganan|admin)\b/i
   );
   const presetAdmin = Math.max(0, Math.round(defaultAdminFee));
+  const parsedDiscount = extractAmountByLabel(lines, /(?:voucher|diskon|potongan|hemat|koin\s*shopee|promo)/i);
   const resolveEffectiveAdmin = (receiptAdmin: number) =>
     presetAdmin > 0 ? presetAdmin : includeReceiptAdminInTotal ? 0 : receiptAdmin;
 
@@ -732,11 +743,12 @@ export function parseMarketplaceTextToThermal(
       includeReceiptAdminInTotal,
       adminFee,
       shippingFee: 0,
-      discount: 0,
+      discount: parsedDiscount,
+      ignoreDiscount,
       manualTotal:
-        presetAdmin > 0 || includeReceiptAdminInTotal
-          ? billAmount + includedReceiptAdmin + adminFee
-          : printedTotal || billAmount + adminFee,
+        presetAdmin > 0 || includeReceiptAdminInTotal || ignoreDiscount
+          ? Math.max(0, billAmount + includedReceiptAdmin + adminFee - (ignoreDiscount ? 0 : parsedDiscount))
+          : printedTotal || Math.max(0, billAmount + adminFee - parsedDiscount),
       autoTotal: true,
       boldTitle: true,
       boldTotal: true,
@@ -755,7 +767,7 @@ export function parseMarketplaceTextToThermal(
     /(?:nama\s*penerima|penerima|pembeli|buyer|dikirim\s*ke|kepada)\s*[:=-]?\s*(.*)$/i
   );
   const shippingFee = extractAmountByLabel(lines, /(?:subtotal\s*pengiriman|ongkos\s*kirim|ongkir|biaya\s*kirim)/i);
-  const discount = extractAmountByLabel(lines, /(?:voucher|diskon|potongan|hemat|koin\s*shopee|promo)/i);
+  const discount = parsedDiscount;
 
   let totalAmount = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -787,8 +799,9 @@ export function parseMarketplaceTextToThermal(
 
   const orderAdminFee = resolveEffectiveAdmin(parsedAdmin);
   const orderIncludedAdmin = includeReceiptAdminInTotal ? parsedAdmin : 0;
+  const effectiveDiscount = ignoreDiscount ? 0 : discount;
   const itemsSum = items.reduce((s, it) => s + it.qty * it.price, 0);
-  const computed = Math.max(0, itemsSum + orderIncludedAdmin + orderAdminFee + shippingFee - discount);
+  const computed = Math.max(0, itemsSum + orderIncludedAdmin + orderAdminFee + shippingFee - effectiveDiscount);
 
   return {
     kind: 'order',
@@ -810,7 +823,8 @@ export function parseMarketplaceTextToThermal(
     adminFee: orderAdminFee,
     shippingFee,
     discount,
-    manualTotal: presetAdmin > 0 || includeReceiptAdminInTotal ? computed : (totalAmount || computed),
+    ignoreDiscount,
+    manualTotal: presetAdmin > 0 || includeReceiptAdminInTotal || ignoreDiscount ? computed : (totalAmount || computed),
     autoTotal: true,
     boldTitle: true,
     boldTotal: true,
@@ -876,6 +890,7 @@ export async function parseScreenshotForThermal(
     geminiApiKey?: string;
     defaultAdminFee?: number;
     includeReceiptAdminInTotal?: boolean;
+    ignoreDiscount?: boolean;
     onProgress?: (pct: number, status: string) => void;
   }
 ): Promise<ThermalReceiptData> {
@@ -886,6 +901,7 @@ export async function parseScreenshotForThermal(
 
   const fallbackAdmin = Math.max(0, options.defaultAdminFee ?? 0);
   const includeReceiptAdmin = Boolean(options.includeReceiptAdminInTotal);
+  const ignoreDiscount = Boolean(options.ignoreDiscount);
   const mapParsedThermal = (
     parsed: {
       kind?: ThermalReceiptKind;
@@ -963,7 +979,8 @@ export async function parseScreenshotForThermal(
         ? billAmount
         : items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.price), 0)) +
       includedReceiptAdmin;
-    const computedTotal = Math.max(0, subtotal + effectiveAdmin + shippingFee - discount);
+    const effectiveDiscount = ignoreDiscount ? 0 : discount;
+    const computedTotal = Math.max(0, subtotal + effectiveAdmin + shippingFee - effectiveDiscount);
 
     return {
       kind,
@@ -988,7 +1005,11 @@ export async function parseScreenshotForThermal(
       adminFee: effectiveAdmin,
       shippingFee,
       discount,
-      manualTotal: fallbackAdmin > 0 || includeReceiptAdmin ? computedTotal : (parsedTotal || computedTotal),
+      ignoreDiscount,
+      manualTotal:
+        fallbackAdmin > 0 || includeReceiptAdmin || ignoreDiscount
+          ? computedTotal
+          : parsedTotal || computedTotal,
       autoTotal: true,
       boldTitle: true,
       boldTotal: true,
@@ -1058,7 +1079,7 @@ export async function parseScreenshotForThermal(
   }
 
   const ocrText = await runTesseractOcr(file, options.onProgress);
-  return parseMarketplaceTextToThermal(ocrText, file.name, fallbackAdmin, includeReceiptAdmin);
+  return parseMarketplaceTextToThermal(ocrText, file.name, fallbackAdmin, includeReceiptAdmin, ignoreDiscount);
 }
 
 function padPair(left: string, right: string, cols: number): string {
@@ -1081,7 +1102,7 @@ export function formatThermalPlainText(
   const cols = width === '58' ? 32 : 48;
   const sep = '-'.repeat(cols);
   const dbl = '='.repeat(cols);
-  const { subtotal, grandTotal } = computeThermalTotals(data);
+  const { subtotal, effectiveDiscount, grandTotal } = computeThermalTotals(data);
   const lines: string[] = [];
 
   if (profile.showHeader) {
@@ -1133,7 +1154,7 @@ export function formatThermalPlainText(
 
   if (data.shippingFee > 0) lines.push(padPair('Ongkir', `Rp${formatNumber(data.shippingFee)}`, cols));
   if (data.adminFee > 0) lines.push(padPair('Biaya Admin', `Rp${formatNumber(data.adminFee)}`, cols));
-  if (data.discount > 0) lines.push(padPair('Diskon/Voucher', `-Rp${formatNumber(data.discount)}`, cols));
+  if (effectiveDiscount > 0) lines.push(padPair('Diskon/Voucher', `-Rp${formatNumber(effectiveDiscount)}`, cols));
   lines.push(dbl);
   lines.push(padPair('TOTAL BAYAR', `Rp${formatNumber(grandTotal)}`, cols));
   lines.push(dbl);
@@ -1200,7 +1221,7 @@ export function printThermalTextReceipt(
   width: ThermalPaperWidth,
   fontSize: ThermalFontSize
 ) {
-  const { subtotal, grandTotal } = computeThermalTotals(data);
+  const { subtotal, effectiveDiscount, grandTotal } = computeThermalTotals(data);
   const mm = width === '58' ? '58mm' : '80mm';
   const bodyMm = width === '58' ? '52mm' : '72mm';
   const px = buildFontPx(fontSize, width);
@@ -1308,7 +1329,7 @@ export function printThermalTextReceipt(
     }
     ${data.shippingFee > 0 ? `<div class="row${amtCls}"><span>Ongkir</span><span>Rp${formatNumber(data.shippingFee)}</span></div>` : ''}
     ${data.adminFee > 0 ? `<div class="row${amtCls}"><span>Biaya Admin</span><span>Rp${formatNumber(data.adminFee)}</span></div>` : ''}
-    ${data.discount > 0 ? `<div class="row${amtCls}"><span>Diskon/Voucher</span><span>-Rp${formatNumber(data.discount)}</span></div>` : ''}
+    ${effectiveDiscount > 0 ? `<div class="row${amtCls}"><span>Diskon/Voucher</span><span>-Rp${formatNumber(effectiveDiscount)}</span></div>` : ''}
     <div class="hr-dbl"></div>
     <div class="row total${data.boldTotal || bAll ? ' bold' : ''}"><span>TOTAL BAYAR</span><span>Rp${formatNumber(grandTotal)}</span></div>
     <div class="hr-dbl"></div>
